@@ -155,11 +155,17 @@ export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({
         onNotify?.('success', `WhatsApp Cloud API message queued (${res.messageId || 'accepted'}).`);
       }
     } catch (err: any) {
+      const result = (err as { data?: MetaWhatsAppSendResult }).data;
+      if (result?.ok === false) setWaResult(result);
       onNotify?.('error', err?.message || 'WhatsApp Cloud API send failed.');
     } finally {
       setWaSending(false);
     }
   };
+
+  const selectedSender = overview?.verifiedWabas
+    .flatMap((waba) => waba.phoneNumbers.map((phone) => ({ ...phone, wabaId: waba.id })))
+    .find((phone) => phone.id === phoneNumberId.trim());
 
   const filteredDeclaredAssets = (overview?.declaredPortfolioAssets || []).filter((item) => {
     if (assetFilter === 'ALL') return true;
@@ -168,7 +174,8 @@ export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({
         item.category === 'Facebook Page' ||
         item.category === 'Instagram Account' ||
         item.category === 'WhatsApp Account' ||
-        item.category === 'Messaging Account'
+        item.category === 'Messaging Account' ||
+        item.category === 'Lead Access'
       );
     }
     if (assetFilter === 'DATA') {
@@ -226,8 +233,8 @@ export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({
               {statusBadge()}
             </div>
             <p className="font-mono-num text-[11px] text-slate-400">
-              System User: {overview?.systemUser.name || 'Conversions API System User'} · ID{' '}
-              {overview?.systemUser.id || '61594372774705'} ({overview?.systemUser.role || 'Employee access'})
+              System User: {overview?.systemUser.name || 'Admin'} · ID{' '}
+              {overview?.systemUser.id || '61594692800841'} ({overview?.systemUser.role || 'Admin access'})
               {overview?.tokenHashPrefix ? ` · Token ${overview.tokenHashPrefix}` : ''}
             </p>
           </div>
@@ -309,7 +316,7 @@ export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({
           <div className="text-slate-400">Graph Verified Entities</div>
           <div className="font-mono-num mt-1 font-bold text-white">
             {overview?.verifiedPages.length || 0} Pages · {overview?.verifiedWabas.length || 0} WABAs ·{' '}
-            {overview?.verifiedCatalogs.length || 0} Catalogs
+            {overview?.verifiedApps.length || 0} Apps · {overview?.verifiedCatalogs.length || 0} Catalogs
           </div>
           <div className="mt-0.5 text-[10px] text-slate-400">
             {overview?.permissions.filter((p) => p.status === 'granted').length || 0} granted Graph permissions
@@ -379,13 +386,14 @@ export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({
           </div>
         )}
 
-      {/* System User Assigned Asset Scope Matrix (24 Declared Assets) */}
+      {/* Admin's Business Suite assignments with live Graph verification where available. */}
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-1.5 text-xs font-bold text-white">
             <Layers className="h-3.5 w-3.5 text-sky-400" />
             <span>
-              System User 61594372774705 Portfolio Asset Scope ({filteredDeclaredAssets.length})
+              System User {overview?.systemUser.id || '61594692800841'} Portfolio Asset Scope (
+              {filteredDeclaredAssets.length})
             </span>
           </div>
           <div className="flex flex-wrap gap-1">
@@ -413,6 +421,13 @@ export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({
           </div>
         </div>
 
+        {filteredDeclaredAssets.some((asset) => asset.verificationStatus === 'assigned_in_meta') && (
+          <p className="mb-2 text-[10.5px] leading-relaxed text-slate-400">
+            Meta Assigned confirms the assignment in Business Suite. Only Verified Live confirms that the
+            current Graph API token returned the asset ID.
+          </p>
+        )}
+
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-4 max-h-52 overflow-y-auto pr-1">
           {filteredDeclaredAssets.map((asset, idx) => (
             <div
@@ -425,15 +440,25 @@ export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({
                   className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
                     asset.verificationStatus === 'verified_live'
                       ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-amber-500/15 text-amber-200'
+                      : asset.verificationStatus === 'assigned_in_meta'
+                        ? 'bg-sky-500/15 text-sky-200'
+                        : 'bg-amber-500/15 text-amber-200'
                   }`}
                 >
-                  {asset.verificationStatus === 'verified_live' ? 'Verified Live' : 'Pending Graph Auth'}
+                  {asset.verificationStatus === 'verified_live'
+                    ? 'Verified Live'
+                    : asset.verificationStatus === 'assigned_in_meta'
+                      ? 'Meta Assigned'
+                      : 'Unverified'}
                 </span>
               </div>
               <div className="font-semibold text-white truncate">{asset.name}</div>
               <div className="font-mono-num text-[10px] text-slate-400 truncate">
-                {asset.verifiedId ? `ID ${asset.verifiedId} · ${asset.accessLevel}` : asset.accessLevel}
+                {asset.verifiedId
+                  ? `ID ${asset.verifiedId} · ${asset.accessLevel}`
+                  : asset.verificationStatus === 'assigned_in_meta'
+                    ? `Business Suite · ${asset.accessLevel}`
+                    : asset.accessLevel}
               </div>
             </div>
           ))}
@@ -588,6 +613,22 @@ export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({
             />
           </div>
 
+          {selectedSender && selectedSender.codeVerificationStatus !== 'VERIFIED' && (
+            <div className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-100">
+              Meta reports <strong>{selectedSender.codeVerificationStatus || 'registration pending'}</strong> for {selectedSender.displayPhoneNumber}.
+              Complete phone verification and Cloud API registration in{' '}
+              <a
+                href={`https://business.facebook.com/wa/manage/phone-numbers/?waba_id=${selectedSender.wabaId}`}
+                target="_blank"
+                rel="noreferrer"
+                className="font-bold text-amber-200 underline underline-offset-2"
+              >
+                Meta WhatsApp Manager
+              </a>
+              , then try again.
+            </div>
+          )}
+
           {waMode === 'template' ? (
             <input
               type="text"
@@ -637,6 +678,11 @@ export const MetaBusinessPanel: React.FC<MetaBusinessPanelProps> = ({
               {waResult.ok
                 ? `Sent · Message ID ${waResult.messageId || '—'} · WA ID ${waResult.waId || waResult.to}`
                 : `Meta Blocked (${waResult.error?.code ?? '—'}/${waResult.error?.subcode ?? '—'}): ${waResult.error?.message}`}
+              {!waResult.ok && waResult.error?.code === 133010 && (
+                <div className="mt-1 font-sans">
+                  Verify this sender and complete Cloud API registration in Meta WhatsApp Manager before retrying.
+                </div>
+              )}
             </div>
           )}
         </form>

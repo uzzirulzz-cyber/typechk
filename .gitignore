@@ -2,7 +2,14 @@ node_modules/
 build/
 dist/
 coverage/
+.data/
+.wrangler/
+worker-dist/
 .DS_Store
 *.log
 .env*
 !.env.example
+sec*.txt
+*secret*.txt
+*.pem
+*.key

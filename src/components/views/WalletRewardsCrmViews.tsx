@@ -456,7 +456,7 @@ export const PointsRewardsView: React.FC<PointsRewardsViewProps> = ({
                 Active Tier: {activeTier.name}
               </span>
               <span className="font-mono-num rounded-md bg-amber-400/20 px-2 py-0.5 text-[11px] font-bold text-amber-200">
-                {state.points.balance >= 10000 ? '1.5x+' : state.points.balance >= 5000 ? '1.2x' : '1.0x'}
+                {activeTier.multiplier.toFixed(1)}x
               </span>
             </div>
             <div className="mt-3 flex items-baseline gap-2">

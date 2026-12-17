@@ -116,13 +116,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const tronRail = cfEcosystem?.wallets.rails.find((r) => r.type === 'tron_trc20');
 
   return (
-    <div className="space-y-4">
+    <div className="dashboard-shell space-y-4">
       {/* Row 0: 5 Financial & Operational KPI Summary Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {/* Total Balance */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigate('wallet')}
-          className="pb-card pb-card-hover cursor-pointer rounded-2xl p-4"
+          className="pb-card pb-card-hover w-full cursor-pointer rounded-2xl p-4 text-left"
         >
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400 ring-1 ring-sky-400/30">
@@ -140,19 +141,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </button>
 
         {/* Total Leads */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigate('leadpulse')}
-          className="pb-card pb-card-hover cursor-pointer rounded-2xl p-4"
+          className="pb-card pb-card-hover w-full cursor-pointer rounded-2xl p-4 text-left"
         >
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/20 text-cyan-400 ring-1 ring-cyan-400/30">
               <Users className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-medium text-slate-300">Verified CRM Leads</div>
+              <div className="text-xs font-medium text-slate-300">Total Leads</div>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="font-mono-num text-[22px] font-bold tracking-tight text-white">
                   {totalLeads.toLocaleString()}
@@ -166,7 +168,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </button>
 
         {/* Points Balance (Gold Card) */}
         <div className="pb-card-gold pb-card-hover rounded-2xl p-4">
@@ -200,9 +202,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Campaigns & Outreach */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigate('automation')}
-          className="pb-card pb-card-hover cursor-pointer rounded-2xl p-4"
+          className="pb-card pb-card-hover w-full cursor-pointer rounded-2xl p-4 text-left"
         >
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-400/30">
@@ -224,19 +227,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </button>
 
         {/* Verified Settled Value */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigate('analytics')}
-          className="pb-card-violet pb-card-hover cursor-pointer rounded-2xl p-4 sm:col-span-2 lg:col-span-1"
+          className="pb-card-violet pb-card-hover w-full cursor-pointer rounded-2xl p-4 text-left sm:col-span-2 lg:col-span-1"
         >
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-fuchsia-500/20 text-fuchsia-300 ring-1 ring-fuchsia-400/30">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/20 text-blue-300 ring-1 ring-blue-400/30">
               <Target className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-medium text-violet-100/90">Verified Settlements</div>
+              <div className="text-xs font-medium text-slate-300">Revenue (30d)</div>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="font-mono-num text-[22px] font-bold tracking-tight text-white">
                   ${formatMoney(state.settings.baseRevenue30d)}
@@ -246,14 +250,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {revenueSpark.length > 0 ? (
                   <MiniSparkline data={revenueSpark} color="#38bdf8" height={24} />
                 ) : (
-                  <div className="font-mono-num text-[11px] text-violet-200/80">
+                  <div className="font-mono-num text-[11px] text-slate-400">
                     Pipeline: ${pipelineUsd.toLocaleString()}
                   </div>
                 )}
               </div>
             </div>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Main Row 1: Exchange | Business Operations | LeadPulse21 */}

@@ -160,20 +160,20 @@ export const Topbar: React.FC<TopbarProps> = ({
   }, [query, markets, state.leads, state.campaigns, state.chats, onNavigate, onSelectSymbol, onSelectChat]);
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-sky-400/15 bg-[#060d20]/88 px-4 py-2.5 backdrop-blur-xl sm:px-6">
+    <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-white/15 bg-[#0d6efd] px-4 py-2.5 sm:px-6">
       {/* Left: Mobile Menu + Global Search */}
       <div className="flex flex-1 items-center gap-3 min-w-0">
         <button
           type="button"
           onClick={onOpenMobileNav}
-          className="lg:hidden rounded-xl border border-sky-400/25 bg-[#0b1633] p-2 text-slate-200 hover:bg-sky-500/15"
+          className="lg:hidden rounded-lg border border-white/30 bg-white/10 p-2 text-white hover:bg-white/20"
           aria-label="Open navigation"
         >
           <Menu className="h-5 w-5" />
         </button>
 
         <div className="relative w-full max-w-[440px]">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-400/80" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-100" />
           <input
             type="text"
             value={query}
@@ -181,7 +181,7 @@ export const Topbar: React.FC<TopbarProps> = ({
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
             placeholder="Search markets, leads, or features..."
-            className="w-full rounded-xl border border-sky-400/20 bg-[#0b1736]/90 py-2 pl-10 pr-4 text-[13px] text-slate-100 placeholder:text-slate-400 focus:border-sky-400/60 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+            className="w-full rounded-lg border border-white/20 bg-[#15171b] py-2 pl-10 pr-4 text-[13px] text-slate-100 placeholder:text-slate-400 focus:border-white/60 focus:outline-none focus:ring-2 focus:ring-white/20"
           />
 
           {searchFocused && query.trim().length > 0 && (
@@ -242,7 +242,13 @@ export const Topbar: React.FC<TopbarProps> = ({
         </div>
 
         {/* Live System Online Status */}
-        <div className="hidden sm:flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 whitespace-nowrap">
+        <div
+          className={`hidden sm:flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
+            systemOnline
+              ? 'border-emerald-300/30 bg-emerald-600 text-white'
+              : 'border-amber-300/40 bg-amber-500 text-[#211600]'
+          }`}
+        >
           <span
             className={`h-2 w-2 rounded-full ${
               systemOnline ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-amber-400'

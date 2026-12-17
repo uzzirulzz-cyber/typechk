@@ -14,6 +14,7 @@ import {
   Settings,
   HelpCircle,
   Store,
+  LockKeyhole,
   X,
 } from 'lucide-react';
 import type { NavPage } from '../types';
@@ -54,23 +55,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
   unreadChats,
 }) => {
+  React.useEffect(() => {
+    if (!mobileOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCloseMobile();
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [mobileOpen, onCloseMobile]);
+
   const handleSelect = (page: NavPage) => {
     onNavigate(page);
     onCloseMobile();
   };
 
   const content = (
-    <aside className="flex h-full w-[236px] shrink-0 flex-col border-r border-sky-400/15 bg-[#060d1f]/95 backdrop-blur-xl">
+    <aside className="flex h-full w-60 shrink-0 flex-col border-r border-white/10 bg-[#111111]/95 backdrop-blur-xl">
       {/* Brand Lockup */}
-      <div className="px-4 pt-4 pb-3 border-b border-sky-400/10">
+      <div className="px-4 pt-4 pb-3 border-b border-white/10">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => handleSelect('dashboard')}
             className="flex items-center gap-2.5 text-left focus:outline-none"
           >
-            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 via-cyan-400 to-blue-600 shadow-[0_0_20px_rgba(56,189,248,0.45)]">
-              <svg viewBox="0 0 24 24" className="h-5 w-5 text-[#041024]" fill="currentColor">
+            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#0d6efd]">
+              <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="currentColor">
                 <path d="M6.5 4.2a1.2 1.2 0 0 1 1.82-1.02l11.2 6.8a1.2 1.2 0 0 1 0 2.04l-11.2 6.8A1.2 1.2 0 0 1 6.5 17.8V4.2Z" />
               </svg>
             </div>
@@ -107,10 +122,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               key={item.id}
               type="button"
               onClick={() => handleSelect(item.id)}
-              className={`group flex w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-all ${
+              className={`group flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium transition-all ${
                 active
-                  ? 'bg-gradient-to-r from-sky-500/90 via-blue-600/85 to-indigo-600/75 text-white shadow-[0_6px_18px_rgba(14,165,233,0.3)] ring-1 ring-sky-300/40'
-                  : 'text-slate-300/90 hover:bg-sky-400/10 hover:text-white'
+                  ? 'bg-[#0d6efd] text-white ring-1 ring-white/20'
+                  : 'text-slate-300/90 hover:bg-white/5 hover:text-white'
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
@@ -134,6 +149,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
       </nav>
+
+      <div className="border-t border-white/10 p-2.5">
+        <form method="post" action="/logout">
+          <button
+            type="submit"
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-slate-400 transition-colors hover:bg-sky-400/10 hover:text-white"
+          >
+            <LockKeyhole className="h-4 w-4" />
+            Lock workspace
+          </button>
+        </form>
+      </div>
     </aside>
   );
 
@@ -142,8 +169,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="hidden lg:block h-screen sticky top-0">{content}</div>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Workspace navigation"
+        >
+          <button
+            type="button"
+            aria-label="Close navigation"
             className="fixed inset-0 bg-black/70 backdrop-blur-sm"
             onClick={onCloseMobile}
           />

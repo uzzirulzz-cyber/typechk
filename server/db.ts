@@ -106,11 +106,36 @@ function ensureDbDir() {
   }
 }
 
-export function loadDb(): EcosystemState {
+async function getWorkerDb(): Promise<D1DatabaseLike | null> {
+  if (process.env.CLOUDFLARE_WORKER !== 'true') return null;
+  const { env } = await import('cloudflare:workers');
+  return env.DB;
+}
+
+export async function loadDb(): Promise<EcosystemState> {
+  const workerDb = await getWorkerDb();
+  if (workerDb) {
+    const row = await workerDb
+      .prepare('SELECT state FROM ecosystem_state WHERE id = ?')
+      .bind('workspace')
+      .first<{ state: string }>();
+    if (row?.state) {
+      try {
+        const parsed = JSON.parse(row.state) as EcosystemState;
+        if (parsed?.wallet && Array.isArray(parsed.leads)) return parsed;
+      } catch {
+        // Replace malformed state with a clean workspace below.
+      }
+    }
+    const initial = createDefaultState();
+    await saveDb(initial);
+    return initial;
+  }
+
   ensureDbDir();
   if (!fs.existsSync(DB_FILE)) {
     const initial = createDefaultState();
-    saveDb(initial);
+    await saveDb(initial);
     return initial;
   }
   try {
@@ -118,18 +143,30 @@ export function loadDb(): EcosystemState {
     const parsed = JSON.parse(raw) as EcosystemState;
     if (!parsed || !parsed.wallet || !Array.isArray(parsed.leads)) {
       const reset = createDefaultState();
-      saveDb(reset);
+      await saveDb(reset);
       return reset;
     }
     return parsed;
   } catch {
     const reset = createDefaultState();
-    saveDb(reset);
+    await saveDb(reset);
     return reset;
   }
 }
 
-export function saveDb(state: EcosystemState): EcosystemState {
+export async function saveDb(state: EcosystemState): Promise<EcosystemState> {
+  const workerDb = await getWorkerDb();
+  if (workerDb) {
+    await workerDb
+      .prepare(
+        `INSERT INTO ecosystem_state (id, state, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at`
+      )
+      .bind('workspace', JSON.stringify(state), new Date().toISOString())
+      .run();
+    return state;
+  }
+
   ensureDbDir();
   const tmpFile = `${DB_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(state, null, 2), 'utf8');
@@ -137,7 +174,7 @@ export function saveDb(state: EcosystemState): EcosystemState {
   return state;
 }
 
-export function resetDb(): EcosystemState {
+export async function resetDb(): Promise<EcosystemState> {
   const initial = createDefaultState();
   return saveDb(initial);
 }
@@ -164,12 +201,12 @@ export function appendAudit(
   state.audits = state.audits.slice(0, 60);
 }
 
-export function mutateWalletTransaction(
+export async function mutateWalletTransaction(
   kind: 'deposit' | 'withdraw' | 'transfer',
   amount: number,
   destination: string
-): { state: EcosystemState; error?: string } {
-  const state = loadDb();
+): Promise<{ state: EcosystemState; error?: string }> {
+  const state = await loadDb();
   if (!Number.isFinite(amount) || amount <= 0) {
     return { state, error: 'Enter a valid positive USD amount.' };
   }
@@ -195,16 +232,16 @@ export function mutateWalletTransaction(
   });
 
   appendAudit(state, 'PlayBeat Admin', `Wallet ${kind} #${txId}: $${amount.toFixed(2)} USD (${destination})`);
-  return { state: saveDb(state) };
+  return { state: await saveDb(state) };
 }
 
-export function mutateTrade(
+export async function mutateTrade(
   side: 'buy' | 'sell',
   symbol: TradeAssetSymbol,
   quantity: number,
   unitPrice: number
-): { state: EcosystemState; error?: string } {
-  const state = loadDb();
+): Promise<{ state: EcosystemState; error?: string }> {
+  const state = await loadDb();
   if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice <= 0) {
     return { state, error: 'Invalid trade quantity or market quote.' };
   }
@@ -238,11 +275,13 @@ export function mutateTrade(
   });
 
   appendAudit(state, 'PlayBeat Admin', `Exchange order ${side.toUpperCase()} ${quantity.toFixed(4)} ${symbol} ($${totalUsd.toFixed(2)})`);
-  return { state: saveDb(state) };
+  return { state: await saveDb(state) };
 }
 
-export function mutateCreateLead(payload: Partial<Lead>): { state: EcosystemState; lead: Lead } {
-  const state = loadDb();
+export async function mutateCreateLead(
+  payload: Partial<Lead>
+): Promise<{ state: EcosystemState; lead: Lead }> {
+  const state = await loadDb();
   const newLead: Lead = {
     id: Date.now(),
     ...(payload.externalId ? { externalId: String(payload.externalId) } : {}),
@@ -266,11 +305,11 @@ export function mutateCreateLead(payload: Partial<Lead>): { state: EcosystemStat
 
   state.leads.unshift(newLead);
   appendAudit(state, 'PlayBeat Admin', `Lead created: ${newLead.name} (${newLead.company})`);
-  return { state: saveDb(state), lead: newLead };
+  return { state: await saveDb(state), lead: newLead };
 }
 
-export function mutateUpdateLead(id: number, patch: Partial<Lead>): { state: EcosystemState; error?: string } {
-  const state = loadDb();
+export async function mutateUpdateLead(id: number, patch: Partial<Lead>): Promise<{ state: EcosystemState; error?: string }> {
+  const state = await loadDb();
   const idx = state.leads.findIndex((l) => l.id === id);
   if (idx === -1) return { state, error: 'Lead not found.' };
 
@@ -280,11 +319,11 @@ export function mutateUpdateLead(id: number, patch: Partial<Lead>): { state: Eco
     id,
   };
   appendAudit(state, 'PlayBeat Admin', `Lead updated: ${state.leads[idx].name} -> ${state.leads[idx].stage}`);
-  return { state: saveDb(state) };
+  return { state: await saveDb(state) };
 }
 
-export function mutateDeleteLead(id: number): EcosystemState {
-  const state = loadDb();
+export async function mutateDeleteLead(id: number): Promise<EcosystemState> {
+  const state = await loadDb();
   const target = state.leads.find((l) => l.id === id);
   state.leads = state.leads.filter((l) => l.id !== id);
   if (target) {
@@ -293,13 +332,13 @@ export function mutateDeleteLead(id: number): EcosystemState {
   return saveDb(state);
 }
 
-export function mutateCreateCampaign(payload: {
+export async function mutateCreateCampaign(payload: {
   name: string;
   industry: string;
   region: string;
   channel?: 'WhatsApp' | 'Multi-Channel' | 'Email + WhatsApp';
-}): EcosystemState {
-  const state = loadDb();
+}): Promise<EcosystemState> {
+  const state = await loadDb();
   const newCampaign = {
     id: Date.now(),
     name: payload.name.trim(),
@@ -318,8 +357,8 @@ export function mutateCreateCampaign(payload: {
   return saveDb(state);
 }
 
-export function mutateToggleCampaign(id: number): EcosystemState {
-  const state = loadDb();
+export async function mutateToggleCampaign(id: number): Promise<EcosystemState> {
+  const state = await loadDb();
   const c = state.campaigns.find((x) => x.id === id);
   if (c) {
     c.status = c.status === 'Running' ? 'Paused' : 'Running';
@@ -328,8 +367,8 @@ export function mutateToggleCampaign(id: number): EcosystemState {
   return saveDb(state);
 }
 
-export function mutateWhatsAppMessage(chatId: number, text: string): { state: EcosystemState; error?: string } {
-  const state = loadDb();
+export async function mutateWhatsAppMessage(chatId: number, text: string): Promise<{ state: EcosystemState; error?: string }> {
+  const state = await loadDb();
   const chat = state.chats.find((c) => c.id === chatId);
   if (!chat) return { state, error: 'No verified WhatsApp conversation selected.' };
 
@@ -349,14 +388,14 @@ export function mutateWhatsAppMessage(chatId: number, text: string): { state: Ec
   state.waCounters.sent += 1;
   state.waCounters.delivered += 1;
 
-  return { state: saveDb(state) };
+  return { state: await saveDb(state) };
 }
 
-export function mutatePointsAction(
+export async function mutatePointsAction(
   action: 'earn' | 'redeem' | 'convert',
   payload: { points?: number; reason?: string; rewardName?: string; creditWallet?: boolean }
-): { state: EcosystemState; error?: string } {
-  const state = loadDb();
+): Promise<{ state: EcosystemState; error?: string }> {
+  const state = await loadDb();
 
   if (action === 'earn') {
     const pts = Math.max(1, Math.round(payload.points || 0));
@@ -370,7 +409,7 @@ export function mutatePointsAction(
       status: 'completed',
     });
     appendAudit(state, 'PlayBeat Admin', `Points credited: +${pts} pts (${payload.reason || 'Activity'})`);
-    return { state: saveDb(state) };
+    return { state: await saveDb(state) };
   }
 
   const pts = Math.max(1, Math.round(payload.points || 0));
@@ -402,7 +441,7 @@ export function mutatePointsAction(
       time: nowStamp(),
     });
     appendAudit(state, 'PlayBeat Admin', `Converted ${pts.toLocaleString()} pts to $${usd.toFixed(2)} USD`);
-    return { state: saveDb(state) };
+    return { state: await saveDb(state) };
   }
 
   state.points.ledger.unshift({
@@ -414,5 +453,5 @@ export function mutatePointsAction(
     status: 'completed',
   });
   appendAudit(state, 'PlayBeat Admin', `Points debited: ${pts.toLocaleString()} pts`);
-  return { state: saveDb(state) };
+  return { state: await saveDb(state) };
 }

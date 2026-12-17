@@ -1,0 +1,54 @@
+name = "playbeat-global-ecosystem"
+account_id = "334b708ffc14a0b4d48ebfa47634b423"
+main = "worker.ts"
+compatibility_date = "2026-12-15"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+routes = [{ pattern = "org.playbeat.digital", custom_domain = true }]
+
+[alias]
+"iconv-lite" = "./server/iconv-lite-worker.cjs"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/*"]
+
+[vars]
+NODE_ENV = "production"
+CLOUDFLARE_WORKER = "true"
+APP_URL = "https://org.playbeat.digital"
+GOOGLE_CLIENT_ID = "756318573476-e0bgeo29lqir7qf5a66mlph2d6evqi6r.apps.googleusercontent.com"
+GOOGLE_CLOUD_PROJECT_ID = "eternal-concept-516821-r3"
+GOOGLE_OAUTH_REDIRECT_URI = "https://org.playbeat.digital/auth/callback"
+POLAR_ORGANIZATION_ID = "be8995c8-5c11-480e-a43c-8752af3dcc3d"
+CLOUDFLARE_ACCOUNT_ID = "334b708ffc14a0b4d48ebfa47634b423"
+CLOUDFLARE_ZONE_DOMAIN = "playbeat.digital"
+CLOUDFLARE_R2_ENDPOINT = "https://334b708ffc14a0b4d48ebfa47634b423.r2.cloudflarestorage.com"
+CLOUDFLARE_R2_BUCKET = "playbeat-digital-assets"
+QATOM_API_BASE = "https://pay.m.todaq.net"
+QATOM_MCP_URL = "https://mcp.m.todaq.net"
+META_SYSTEM_USER_ID = "61594692800841"
+META_BUSINESS_ID = "1094938612975300"
+META_WABA_ID = "2677349212726568"
+META_WA_PHONE_NUMBER_ID = "1414014905138151"
+# Sales Agent config
+USDT_ADDRESS = "TGTiqyvzVeJ2epbcugsY5o2YdbAX6k4M59"
+SITE_URL = "https://playbeat.digital"
+DAILY_SALES_TARGET = "3"
+DAILY_REVENUE_TARGET = "1000"
+MONTHLY_REVENUE_TARGET = "30000"
+MONTHLY_TX_TARGET = "90"
+DAILY_OUTREACH_CAP = "40"
+DAILY_NEW_LEADS_TARGET = "10"
+SENDER_CHANNEL = "resend"
+SENDER_FROM = "business@playbeat.digital"
+SENDER_NAME = "PlayBeat Digital"
+SENDER_ADDRESS = "PlayBeat Digital, Dubai, UAE"
+OWNER_EMAIL = "admin@playbeat.digital"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "playbeat-global-ecosystem"
+database_id = "d871a02c-f8cc-40ed-a374-a2c200e14f82"

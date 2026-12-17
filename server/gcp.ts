@@ -4,6 +4,7 @@ import type { GcpOverview } from '../src/types.ts';
 const DEFAULT_GCP_PROJECT_ID = 'eternal-concept-516821-r3';
 
 export const GCP_RESTRICTED_APIS: GcpOverview['restrictedApisCatalog'] = [
+  { serviceName: 'adsense.googleapis.com', label: 'AdSense Management API', category: 'AI, AdSense & Platform' },
   { serviceName: 'adsenseplatform.googleapis.com', label: 'AdSense Platform API', category: 'AI, AdSense & Platform' },
   { serviceName: 'analyticshub.googleapis.com', label: 'Analytics Hub API', category: 'Data & BigQuery' },
   { serviceName: 'apphub.googleapis.com', label: 'App Hub API', category: 'AI, AdSense & Platform' },
@@ -31,10 +32,12 @@ export const GCP_RESTRICTED_APIS: GcpOverview['restrictedApisCatalog'] = [
   { serviceName: 'gemini.googleapis.com', label: 'Gemini for Google Cloud API', category: 'AI, AdSense & Platform' },
   { serviceName: 'googleapis.com', label: 'Google Cloud APIs', category: 'AI, AdSense & Platform' },
   { serviceName: 'storage-json.googleapis.com', label: 'Google Cloud Storage JSON API', category: 'Storage & SQL' },
+  { serviceName: 'privilegedaccessmanager.googleapis.com', label: 'Privileged Access Manager API', category: 'AI, AdSense & Platform' },
   { serviceName: 'recommender.googleapis.com', label: 'Recommender API', category: 'AI, AdSense & Platform' },
   { serviceName: 'servicemanagement.googleapis.com', label: 'Service Management API', category: 'AI, AdSense & Platform' },
   { serviceName: 'serviceusage.googleapis.com', label: 'Service Usage API', category: 'AI, AdSense & Platform' },
   { serviceName: 'telemetry.googleapis.com', label: 'Telemetry API', category: 'Observability' },
+  { serviceName: 'youtube.googleapis.com', label: 'YouTube Data API v3', category: 'AI, AdSense & Platform' },
 ];
 
 export function getGcpConfig() {

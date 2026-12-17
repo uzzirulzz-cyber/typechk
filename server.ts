@@ -1,9 +1,12 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import cookieParser from 'cookie-parser';
-import express from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import helmet from 'helmet';
+import pinoHttp from 'pino-http';
+import { rateLimit } from 'express-rate-limit';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
+import { pathToFileURL } from 'node:url';
 import {
   appendAudit,
   loadDb,
@@ -19,6 +22,7 @@ import {
   resetDb,
   saveDb,
 } from './server/db.ts';
+import { registerSalesAgentRoutes, initSalesAgentTables } from './server/salesagent.ts';
 import {
   draftWhatsAppReply,
   generateExecutiveInsights,
@@ -81,11 +85,64 @@ import type {
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
 
-async function bootstrap() {
+let appInstance: Express | null = null;
+let appPromise: Promise<Express> | null = null;
+
+export async function getExpressApp(cfEnv: any = null): Promise<Express> {
+  if (!appInstance) {
+    if (!appPromise) {
+      appPromise = createApp(cfEnv);
+    }
+    appInstance = await appPromise;
+  }
+  return appInstance;
+}
+
+async function createApp(cfEnv: any = null): Promise<Express> {
   const app = express();
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use(helmet({
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  }));
+  app.use(pinoHttp({
+    genReqId(request, response) {
+      const existing = request.headers['x-request-id'];
+      const requestId = typeof existing === 'string' && existing.length > 0
+        ? existing
+        : crypto.randomUUID();
+      response.setHeader('x-request-id', requestId);
+      return requestId;
+    },
+  }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
+
+  app.use('/api', rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: (request) => request.path === '/health',
+  }));
+
+  // Sales agent: D1-backed when running as a Worker (bindings passed in via env),
+  // file-backed/local otherwise. Tables + routes are registered before the
+  // app can serve, awaited so the first request never sees a missing schema.
+  const salesEnv: any = cfEnv ?? (process.env as any);
+  if (salesEnv?.DB) {
+    try {
+      await initSalesAgentTables(salesEnv);
+    } catch (e) {
+      console.error('Sales agent table init error:', e);
+    }
+    try {
+      await registerSalesAgentRoutes(app, salesEnv);
+    } catch (e) {
+      console.error('Sales agent routes error:', e);
+    }
+  }
 
   // Never serve sensitive raw OAuth/credential JSON attachments from /public/assets/aistudio
   app.use((req, res, next) => {
@@ -201,7 +258,7 @@ async function bootstrap() {
   }
 
   // Health & DB state
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
     res.json({
       ok: true,
       timestamp: new Date().toISOString(),
@@ -210,7 +267,7 @@ async function bootstrap() {
   });
 
   app.get('/api/state', async (_req, res) => {
-    const base = loadDb();
+    const base = await loadDb();
     const eco = await fetchEcosystemCached(false);
     res.json(mergeCloudflareIntoState(base, eco));
   });
@@ -243,7 +300,7 @@ async function bootstrap() {
     if (kind !== 'deposit' && kind !== 'withdraw' && kind !== 'transfer') {
       return res.status(400).json({ error: 'Invalid transaction type.' });
     }
-    const result = mutateWalletTransaction(
+    const result = await mutateWalletTransaction(
       kind,
       Number(amount),
       String(destination || 'Primary Account').slice(0, 120)
@@ -262,7 +319,7 @@ async function bootstrap() {
     if ((side !== 'buy' && side !== 'sell') || !validSymbols.includes(symbol)) {
       return res.status(400).json({ error: 'Invalid trade side or asset symbol.' });
     }
-    const result = mutateTrade(side, symbol, Number(quantity), Number(unitPrice));
+    const result = await mutateTrade(side, symbol, Number(quantity), Number(unitPrice));
     if (result.error) {
       return res.status(400).json({ error: result.error });
     }
@@ -276,14 +333,14 @@ async function bootstrap() {
     if (!payload.name || !String(payload.name).trim()) {
       return res.status(400).json({ error: 'Lead name is required.' });
     }
-    const { state, lead } = mutateCreateLead(payload);
+    const { state, lead } = await mutateCreateLead(payload);
     const eco = await fetchEcosystemCached(false);
     return res.status(201).json({ state: mergeCloudflareIntoState(state, eco), lead });
   });
 
   app.patch('/api/leads/:id', async (req, res) => {
     const id = Number(req.params.id);
-    const base = loadDb();
+    const base = await loadDb();
     const eco = await fetchEcosystemCached(false);
     const hydrated = mergeCloudflareIntoState(base, eco);
     const targetLead = hydrated.leads.find((l) => l.id === id);
@@ -296,12 +353,12 @@ async function bootstrap() {
     const existsLocally = base.leads.some((l) => l.id === id);
     if (!existsLocally && targetLead) {
       base.leads.unshift({ ...targetLead, ...(req.body ?? {}), id });
-      saveDb(base);
+      await saveDb(base);
       const refreshedEco = await fetchEcosystemCached(true);
-      return res.json(mergeCloudflareIntoState(loadDb(), refreshedEco));
+      return res.json(mergeCloudflareIntoState(await loadDb(), refreshedEco));
     }
 
-    const result = mutateUpdateLead(id, req.body ?? {});
+    const result = await mutateUpdateLead(id, req.body ?? {});
     if (result.error) {
       return res.status(404).json({ error: result.error });
     }
@@ -310,14 +367,14 @@ async function bootstrap() {
 
   app.delete('/api/leads/:id', async (req, res) => {
     const id = Number(req.params.id);
-    const state = mutateDeleteLead(id);
+    const state = await mutateDeleteLead(id);
     const eco = await fetchEcosystemCached(false);
     return res.json(mergeCloudflareIntoState(state, eco));
   });
 
   // Waterfall enrichment batch runner
   app.post('/api/leads/enrich-all', async (_req, res) => {
-    const state = loadDb();
+    const state = await loadDb();
     let updatedCount = 0;
     state.leads = state.leads.map((lead) => {
       if (!lead.enriched) {
@@ -336,7 +393,7 @@ async function bootstrap() {
       'Waterfall Engine',
       `Enriched ${updatedCount} pending local B2B lead records`
     );
-    const saved = saveDb(state);
+    const saved = await saveDb(state);
     const eco = await fetchEcosystemCached(false);
     return res.json({ state: mergeCloudflareIntoState(saved, eco), updatedCount });
   });
@@ -347,7 +404,7 @@ async function bootstrap() {
     if (!name || !String(name).trim()) {
       return res.status(400).json({ error: 'Campaign name is required.' });
     }
-    const state = mutateCreateCampaign({
+    const state = await mutateCreateCampaign({
       name: String(name),
       industry: String(industry || 'Fintech'),
       region: String(region || 'Global'),
@@ -359,40 +416,40 @@ async function bootstrap() {
 
   app.post('/api/campaigns/:id/toggle', async (req, res) => {
     const id = Number(req.params.id);
-    const state = mutateToggleCampaign(id);
+    const state = await mutateToggleCampaign(id);
     const eco = await fetchEcosystemCached(false);
     return res.json(mergeCloudflareIntoState(state, eco));
   });
 
   // WhatsApp Hub
-  app.post('/api/whatsapp/send', (req, res) => {
+  app.post('/api/whatsapp/send', async (req, res) => {
     const { chatId, text } = req.body ?? {};
-    const result = mutateWhatsAppMessage(Number(chatId), String(text || ''));
+    const result = await mutateWhatsAppMessage(Number(chatId), String(text || ''));
     if (result.error) {
       return res.status(400).json({ error: result.error });
     }
     return res.json(result.state);
   });
 
-  app.patch('/api/whatsapp/active', (req, res) => {
+  app.patch('/api/whatsapp/active', async (req, res) => {
     const chatId = Number(req.body?.chatId);
-    const state = loadDb();
+    const state = await loadDb();
     const target = state.chats.find((c) => c.id === chatId);
     if (!target) {
       return res.status(404).json({ error: 'Chat not found.' });
     }
     target.unread = 0;
     state.activeChat = chatId;
-    return res.json(saveDb(state));
+    return res.json(await saveDb(state));
   });
 
   // Points & Rewards
-  app.post('/api/points/action', (req, res) => {
+  app.post('/api/points/action', async (req, res) => {
     const { action, points, reason, rewardName, creditWallet } = req.body ?? {};
     if (action !== 'earn' && action !== 'redeem' && action !== 'convert') {
       return res.status(400).json({ error: 'Invalid points action.' });
     }
-    const result = mutatePointsAction(action, {
+    const result = await mutatePointsAction(action, {
       points: Number(points),
       reason,
       rewardName,
@@ -405,9 +462,9 @@ async function bootstrap() {
   });
 
   // Automation Rules
-  app.post('/api/automation/:key/toggle', (req, res) => {
+  app.post('/api/automation/:key/toggle', async (req, res) => {
     const { key } = req.params;
-    const state = loadDb();
+    const state = await loadDb();
     const rule = state.automationRules.find((r) => r.key === key);
     if (!rule) {
       return res.status(404).json({ error: 'Automation rule not found.' });
@@ -418,20 +475,20 @@ async function bootstrap() {
       'PlayBeat Admin',
       `Automation rule "${rule.name}" switched ${rule.enabled ? 'ON' : 'OFF'}`
     );
-    return res.json(saveDb(state));
+    return res.json(await saveDb(state));
   });
 
   // Notifications
-  app.post('/api/notifications/read-all', (_req, res) => {
-    const state = loadDb();
+  app.post('/api/notifications/read-all', async (_req, res) => {
+    const state = await loadDb();
     state.notifications = state.notifications.map((n) => ({ ...n, read: true }));
-    return res.json(saveDb(state));
+    return res.json(await saveDb(state));
   });
 
   // Security & Sessions
-  app.delete('/api/security/sessions/:id', (req, res) => {
+  app.delete('/api/security/sessions/:id', async (req, res) => {
     const { id } = req.params;
-    const state = loadDb();
+    const state = await loadDb();
     const target = state.sessions.find((s) => s.id === id);
     if (!target) {
       return res.status(404).json({ error: 'Session not found.' });
@@ -446,12 +503,12 @@ async function bootstrap() {
       `Revoked remote session ${target.device} (${target.ip})`,
       'warning'
     );
-    return res.json(saveDb(state));
+    return res.json(await saveDb(state));
   });
 
   // Settings
-  app.patch('/api/settings', (req, res) => {
-    const state = loadDb();
+  app.patch('/api/settings', async (req, res) => {
+    const state = await loadDb();
     const body = req.body ?? {};
     state.settings = {
       ...state.settings,
@@ -467,19 +524,19 @@ async function bootstrap() {
       }),
     };
     appendAudit(state, 'PlayBeat Admin', 'Workspace organization & security policy updated');
-    return res.json(saveDb(state));
+    return res.json(await saveDb(state));
   });
 
   // Reset local cache and re-sync live Cloudflare truth
   app.post('/api/reset', async (_req, res) => {
-    const base = resetDb();
+    const base = await resetDb();
     const eco = await fetchEcosystemCached(true);
     return res.json(mergeCloudflareIntoState(base, eco));
   });
 
   // Server-Side Gemini AI Intelligence Routes
   app.post('/api/ai/insights', async (_req, res) => {
-    const base = loadDb();
+    const base = await loadDb();
     const eco = await fetchEcosystemCached(false);
     const merged = mergeCloudflareIntoState(base, eco);
     const result = await generateExecutiveInsights(merged);
@@ -487,13 +544,13 @@ async function bootstrap() {
       return res.status(result.statusCode || 502).json({ error: result.error });
     }
     appendAudit(base, 'PlayBeat AI', 'Generated live Gemini executive intelligence report');
-    const saved = saveDb(base);
+    const saved = await saveDb(base);
     return res.json({ report: result.report, state: mergeCloudflareIntoState(saved, eco) });
   });
 
   app.post('/api/ai/score-lead/:id', async (req, res) => {
     const id = Number(req.params.id);
-    const base = loadDb();
+    const base = await loadDb();
     const eco = await fetchEcosystemCached(false);
     const merged = mergeCloudflareIntoState(base, eco);
     const targetLead = merged.leads.find((l) => l.id === id);
@@ -523,7 +580,7 @@ async function bootstrap() {
       'PlayBeat AI',
       `Scored lead ${updatedLead.name}: ${updatedLead.score}/100`
     );
-    const saved = saveDb(base);
+    const saved = await saveDb(base);
     return res.json({
       state: mergeCloudflareIntoState(saved, eco),
       rationale: result.rationale,
@@ -534,7 +591,7 @@ async function bootstrap() {
 
   app.post('/api/ai/draft-reply', async (req, res) => {
     const chatId = Number(req.body?.chatId);
-    const state = loadDb();
+    const state = await loadDb();
     const chat = state.chats.find((c) => c.id === chatId);
     if (!chat) {
       return res.status(404).json({ error: 'Chat not found.' });
@@ -561,7 +618,7 @@ async function bootstrap() {
     path: '/',
   };
 
-  app.get('/api/auth/url', (req, res) => {
+  app.get('/api/auth/url', async (req, res) => {
     const clientId = (process.env['GOOGLE_CLIENT_ID'] || '').trim();
     if (!clientId) {
       return res.status(500).json({
@@ -681,13 +738,13 @@ async function bootstrap() {
         maxAge: 7 * 24 * 60 * 60 * 1000,
       });
 
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(
         dbState,
         userProfile?.email || 'Google OAuth',
         `Google OAuth 2.0 verified (${grantedScopes.some((s) => s.includes('cloud-platform')) ? 'Identity + GCP Read-Only' : 'Identity'})`
       );
-      saveDb(dbState);
+      await saveDb(dbState);
 
       res.type('html').send(renderOAuthCallbackHtml(true));
     } catch (err: any) {
@@ -699,7 +756,7 @@ async function bootstrap() {
     }
   });
 
-  app.get('/api/auth/status', (req, res) => {
+  app.get('/api/auth/status', async (req, res) => {
     const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
     const entry = getSessionEntry(sid);
     const gcpCfg = getGcpConfig();
@@ -720,7 +777,7 @@ async function bootstrap() {
     });
   });
 
-  app.post('/api/auth/logout', (req, res) => {
+  app.post('/api/auth/logout', async (req, res) => {
     if (!isAllowedRequestOrigin(req.headers.origin)) {
       return res.status(403).json({ error: 'Forbidden origin' });
     }
@@ -759,9 +816,9 @@ async function bootstrap() {
     try {
       const domain = typeof req.body?.domain === 'string' ? req.body.domain : 'playbeat.digital';
       const zone = await ensureCloudflareZone(domain);
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(dbState, 'Cloudflare Edge', `Connected & verified zone ${zone.name} (${zone.id})`);
-      saveDb(dbState);
+      await saveDb(dbState);
       const overview = await getCloudflareOverview(zone.name);
       return res.json({ zone, overview });
     } catch (err: any) {
@@ -779,13 +836,13 @@ async function bootstrap() {
         proxied: Boolean(proxied),
         ttl: Number(ttl) || 1,
       });
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(
         dbState,
         'Cloudflare DNS',
         `Created ${record.type} record ${record.name} -> ${record.content}`
       );
-      saveDb(dbState);
+      await saveDb(dbState);
       return res.status(201).json({ record });
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || 'Failed to create DNS record.' });
@@ -795,14 +852,14 @@ async function bootstrap() {
   app.delete('/api/cloudflare/dns/:zoneId/:recordId', async (req, res) => {
     try {
       await deleteCloudflareDnsRecord(req.params.zoneId, req.params.recordId);
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(
         dbState,
         'Cloudflare DNS',
         `Deleted DNS record ${req.params.recordId} on zone ${req.params.zoneId}`,
         'warning'
       );
-      saveDb(dbState);
+      await saveDb(dbState);
       return res.json({ ok: true });
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || 'Failed to delete DNS record.' });
@@ -813,9 +870,9 @@ async function bootstrap() {
     try {
       const zoneId = String(req.body?.zoneId || '');
       await purgeCloudflareCache(zoneId);
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(dbState, 'Cloudflare Edge', `Purged global edge cache for zone ${zoneId}`);
-      saveDb(dbState);
+      await saveDb(dbState);
       return res.json({ ok: true });
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || 'Failed to purge cache.' });
@@ -826,9 +883,9 @@ async function bootstrap() {
     try {
       const name = String(req.body?.name || '');
       await createR2Bucket(name);
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(dbState, 'Cloudflare R2', `Provisioned R2 bucket "${name.trim().toLowerCase()}"`);
-      saveDb(dbState);
+      await saveDb(dbState);
       return res.status(201).json({ ok: true });
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || 'Failed to create R2 bucket.' });
@@ -848,12 +905,12 @@ async function bootstrap() {
   app.post('/api/cloudflare/r2/snapshot', async (req, res) => {
     try {
       const bucket = String(req.body?.bucket || process.env['CLOUDFLARE_R2_BUCKET'] || 'playbeat-digital-assets');
-      const dbState = loadDb();
+      const dbState = await loadDb();
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
       const key = `snapshots/playbeat-ecosystem-${stamp}.json`;
       await putR2Object(bucket, key, JSON.stringify(dbState, null, 2), 'application/json');
       appendAudit(dbState, 'Cloudflare R2', `Backed up ecosystem snapshot to r2://${bucket}/${key}`);
-      saveDb(dbState);
+      await saveDb(dbState);
       return res.status(201).json({ ok: true, key, bucket });
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || 'Failed to upload snapshot to R2.' });
@@ -873,14 +930,14 @@ async function bootstrap() {
   app.post('/api/cloudflare/sync', async (_req, res) => {
     try {
       const ecosystem = await fetchEcosystemCached(true);
-      const base = loadDb();
+      const base = await loadDb();
       if (ecosystem.configured) {
         appendAudit(
           base,
           'Cloudflare Sync',
           `Synced ${ecosystem.crm.leads.length} CRM leads, ${ecosystem.wallets.rails.length} wallet rails, ${ecosystem.zones.length} zones`
         );
-        saveDb(base);
+        await saveDb(base);
       }
       return res.json({
         ecosystem,
@@ -906,7 +963,7 @@ async function bootstrap() {
     try {
       const eco = await fetchEcosystemCached(true);
       const overview = await getMetaOverview(eco.whatsapp);
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(
         dbState,
         'Meta Graph API',
@@ -915,8 +972,8 @@ async function bootstrap() {
           : `Meta sync probe (${overview.graphStatus}): ${overview.graphError?.message || 'Pending configuration'}`,
         overview.graphStatus === 'verified' ? 'info' : 'warning'
       );
-      saveDb(dbState);
-      return res.json({ overview, state: mergeCloudflareIntoState(loadDb(), eco) });
+      await saveDb(dbState);
+      return res.json({ overview, state: mergeCloudflareIntoState(await loadDb(), eco) });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Meta Graph sync failed.' });
     }
@@ -941,7 +998,7 @@ async function bootstrap() {
         },
         eco.whatsapp
       );
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(
         dbState,
         'Meta Conversions API',
@@ -950,7 +1007,7 @@ async function bootstrap() {
           : `CAPI dispatch blocked for ${result.datasetId}: ${result.error?.message || 'Unknown error'}`,
         result.ok ? 'info' : 'warning'
       );
-      saveDb(dbState);
+      await saveDb(dbState);
       return res.status(result.ok ? 200 : 502).json(result);
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || 'Conversions API dispatch failed.' });
@@ -972,7 +1029,7 @@ async function bootstrap() {
         },
         eco.whatsapp
       );
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(
         dbState,
         'WhatsApp Cloud API',
@@ -981,7 +1038,7 @@ async function bootstrap() {
           : `WhatsApp Cloud send failed for +${result.to}: ${result.error?.message || 'Unknown error'}`,
         result.ok ? 'info' : 'warning'
       );
-      saveDb(dbState);
+      await saveDb(dbState);
       return res.status(result.ok ? 200 : 502).json(result);
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || 'WhatsApp Cloud API send failed.' });
@@ -1010,13 +1067,13 @@ async function bootstrap() {
         priceUsdCents: Number(priceUsdCents),
         recurringInterval: parsedInterval,
       });
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(
         dbState,
         'Polar Gateway',
         `Published verified Polar product "${product.name}" (${product.id})`
       );
-      saveDb(dbState);
+      await saveDb(dbState);
       const overview = await getPolarVerifiedOverview();
       return res.status(201).json({ product, overview });
     } catch (err: any) {
@@ -1040,13 +1097,13 @@ async function bootstrap() {
       if (!session.url.startsWith('https://')) {
         throw new Error('Polar returned an invalid checkout URL.');
       }
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(
         dbState,
         'Polar Gateway',
         `Created verified Polar checkout ${session.id} for product ${productId}`
       );
-      saveDb(dbState);
+      await saveDb(dbState);
       return res.status(201).json(session);
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || 'Failed to create Polar checkout.' });
@@ -1066,13 +1123,13 @@ async function bootstrap() {
   app.post('/api/storefront/sync', async (_req, res) => {
     try {
       const overview = await getVerifiedStorefrontOverview(true);
-      const dbState = loadDb();
+      const dbState = await loadDb();
       appendAudit(
         dbState,
         'Storefront Sync',
         `Verified ${overview.counts.digitalProducts} digital SKUs & ${overview.counts.businessServices} services from ${overview.github.repo}`
       );
-      saveDb(dbState);
+      await saveDb(dbState);
       return res.json(overview);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Storefront refresh failed.' });
@@ -1213,7 +1270,7 @@ async function bootstrap() {
   app.get('/api/qatom/catalog-search', handleQatomCatalogSearch);
   app.post('/api/qatom/catalog-search', handleQatomCatalogSearch);
 
-  app.post('/api/qatom/feedback', (req, res) => {
+  app.post('/api/qatom/feedback', async (req, res) => {
     const body = req.body ?? {};
     const message = typeof body.message === 'string' ? body.message.trim() : '';
     const rating = body.rating === undefined ? 5 : Number(body.rating);
@@ -1235,13 +1292,13 @@ async function bootstrap() {
       });
     }
 
-    const dbState = loadDb();
+    const dbState = await loadDb();
     appendAudit(
       dbState,
       'Qatom Agent Feedback',
       `[${rating}/5] ${message.slice(0, 140)}`
     );
-    saveDb(dbState);
+    await saveDb(dbState);
 
     return res.status(201).json({
       result: {
@@ -1282,9 +1339,9 @@ async function bootstrap() {
     }
 
     const quoteId = `PB-QATOM-${Date.now().toString(36).toUpperCase()}`;
-    const dbState = loadDb();
+    const dbState = await loadDb();
     appendAudit(dbState, 'Qatom Fulfilment', `Issued Qatom quote ${quoteId} for ${service.sku} (${companyName})`);
-    saveDb(dbState);
+    await saveDb(dbState);
 
     return res.json({
       result: {
@@ -1346,9 +1403,28 @@ async function bootstrap() {
     });
   });
 
+  // Central JSON error boundary. Provider-specific handlers remain responsible
+  // for translating external service responses before they reach this layer.
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    const error = err instanceof Error ? err : new Error('Unexpected server error');
+    req.log.error({ err: error, path: req.path }, 'Unhandled request error');
+    res.status(500).json({
+      error: {
+        code: 'internal_error',
+        message: isProd ? 'An unexpected server error occurred.' : error.message,
+      },
+    });
+  });
+
   // Frontend middleware / static dist
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
+  });
+
   if (!isProd) {
-    const vite = await createViteServer({
+    const vitePackage = 'vite';
+    const { createServer } = await import(vitePackage);
+    const vite = await createServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
@@ -1356,17 +1432,33 @@ async function bootstrap() {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.get('*', async (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
+  return app;
+}
+
+export async function startLocalServer(): Promise<Express> {
+  const app = await createApp(null);
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`PLAYBEAT GLOBAL ECOSYSTEM server running on http://0.0.0.0:${PORT}`);
   });
+  return app;
 }
 
-bootstrap().catch((err) => {
-  console.error('Failed to start PlayBeat server:', err);
-  process.exit(1);
-});
+// Local Node entry point only. Importing server.ts for tests or embeddings must
+// not open a listening socket.
+const entrypointUrl = process.argv[1]
+  ? pathToFileURL(path.resolve(process.argv[1])).href
+  : '';
+if (
+  (process.env as any).CLOUDFLARE_WORKER !== 'true' &&
+  import.meta.url === entrypointUrl
+) {
+  startLocalServer().catch((err) => {
+    console.error('Failed to start PlayBeat server:', err);
+    process.exit(1);
+  });
+}

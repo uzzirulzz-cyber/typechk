@@ -644,10 +644,11 @@ export interface MetaDeclaredAsset {
     | 'Dataset'
     | 'WhatsApp Account'
     | 'Messaging Account'
-    | 'Creative Folder';
+    | 'Creative Folder'
+    | 'Lead Access';
   name: string;
   accessLevel: string;
-  verificationStatus: 'verified_live' | 'declared_unverified';
+  verificationStatus: 'verified_live' | 'assigned_in_meta' | 'declared_unverified';
   verifiedId?: string;
 }
 
@@ -712,6 +713,11 @@ export interface MetaOverview {
   permissions: Array<{ permission: string; status: string }>;
   verifiedPages: MetaVerifiedPage[];
   verifiedWabas: MetaVerifiedWaba[];
+  verifiedApps: Array<{ id: string; name: string }>;
+  verifiedPixels: Array<{ id: string; name: string; tasks?: string[] }>;
+  verifiedDatasets: Array<{ id: string; name: string; lastFiredTime?: string }>;
+  verifiedCreativeFolders: Array<{ id: string; name: string; tasks?: string[] }>;
+  verifiedLeadAccess: { pageId: string; systemUserId: string; tasks: string[] } | null;
   verifiedCatalogs: MetaVerifiedCatalog[];
   verifiedDataset: {
     id: string;
