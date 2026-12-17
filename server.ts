@@ -1441,7 +1441,7 @@ async function createApp(cfEnv: any = null): Promise<Express> {
 }
 
 export async function startLocalServer(): Promise<Express> {
-  const app = await createApp(null);
+  const app = await getExpressApp(null);
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`PLAYBEAT GLOBAL ECOSYSTEM server running on http://0.0.0.0:${PORT}`);
   });
