@@ -75,7 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const content = (
-    <aside className="flex h-full w-60 shrink-0 flex-col border-r border-white/10 bg-[#111111]/95 backdrop-blur-xl">
+    <aside className="workspace-sidebar flex h-full w-60 shrink-0 flex-col border-r backdrop-blur-xl">
       {/* Brand Lockup */}
       <div className="px-4 pt-4 pb-3 border-b border-white/10">
         <div className="flex items-center justify-between gap-2">
@@ -124,14 +124,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={() => handleSelect(item.id)}
               className={`group flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium transition-all ${
                 active
-                  ? 'bg-[#0d6efd] text-white ring-1 ring-white/20'
+                  ? 'bg-[#1a3552] text-white ring-1 ring-sky-300/20'
                   : 'text-slate-300/90 hover:bg-white/5 hover:text-white'
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 <Icon
                   className={`h-4 w-4 shrink-0 ${
-                    active ? 'text-white' : 'text-slate-400 group-hover:text-sky-300'
+                    active ? 'text-sky-200' : 'text-slate-400 group-hover:text-sky-300'
                   }`}
                 />
                 <span className="truncate">{item.label}</span>

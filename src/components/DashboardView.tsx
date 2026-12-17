@@ -117,6 +117,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="dashboard-shell space-y-4">
+      <div>
+        <h1 className="font-heading text-xl font-bold text-white">Executive overview</h1>
+        <p className="text-xs text-slate-400">
+          Treasury, customer activity, and platform operations in one view.
+        </p>
+      </div>
+
       {/* Row 0: 5 Financial & Operational KPI Summary Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {/* Total Balance */}

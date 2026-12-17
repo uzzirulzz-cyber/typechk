@@ -547,7 +547,7 @@ export default function App() {
           }}
         />
 
-        <main className="flex-1 px-4 py-4 sm:px-6">
+        <main className="workspace-main flex-1">
           {activePage === 'dashboard' && (
             <DashboardView
               state={state}

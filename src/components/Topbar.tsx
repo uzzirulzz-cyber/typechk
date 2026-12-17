@@ -160,7 +160,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   }, [query, markets, state.leads, state.campaigns, state.chats, onNavigate, onSelectSymbol, onSelectChat]);
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-white/15 bg-[#0d6efd] px-4 py-2.5 sm:px-6">
+    <header className="workspace-topbar sticky top-0 z-30 flex items-center justify-between gap-3 border-b px-4 py-2.5 sm:px-6">
       {/* Left: Mobile Menu + Global Search */}
       <div className="flex flex-1 items-center gap-3 min-w-0">
         <button
