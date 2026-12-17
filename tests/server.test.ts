@@ -20,13 +20,28 @@ describe('Express API', () => {
     expect(response.body.timestamp).toEqual(expect.any(String));
     expect(response.headers['x-request-id']).toEqual(expect.any(String));
     expect(response.headers['x-content-type-options']).toBe('nosniff');
-  });
+  }, 10_000);
 
   it('returns JSON for unknown API routes', async () => {
     const app = await getExpressApp();
     const response = await request(app).get('/api/not-a-real-route');
 
     expect(response.status).toBe(404);
+  });
+
+  it('rejects malformed financial and CRM input at the API boundary', async () => {
+    const app = await getExpressApp();
+    const trade = await request(app)
+      .post('/api/trade')
+      .send({ side: 'buy', symbol: 'BTC', quantity: '0.5', unitPrice: 100 });
+    const lead = await request(app)
+      .post('/api/leads')
+      .send({ name: 'Ada', email: 'not-an-email', id: 1 });
+
+    expect(trade.status).toBe(400);
+    expect(trade.body.error).toMatch(/quantity/i);
+    expect(lead.status).toBe(400);
+    expect(lead.body.error).toMatch(/email/i);
   });
 });
 

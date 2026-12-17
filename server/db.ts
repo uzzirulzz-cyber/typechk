@@ -8,8 +8,68 @@ import type {
   TradeAssetSymbol,
 } from '../src/types.ts';
 
-const DATA_DIR = process.env.VERCEL ? path.join('/tmp', 'playbeat-data') : path.resolve(process.cwd(), '.data');
+const DATA_DIR = process.env.PLAYBEAT_DATA_DIR
+  ? path.resolve(process.env.PLAYBEAT_DATA_DIR)
+  : process.env.VERCEL
+    ? path.join('/tmp', 'playbeat-data')
+    : path.resolve(process.cwd(), '.data');
 const DB_FILE = path.join(DATA_DIR, 'playbeat-db.json');
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isEcosystemState(value: unknown): value is EcosystemState {
+  if (!isRecord(value) || !isRecord(value.wallet) || !isRecord(value.points)) return false;
+  if (!isRecord(value.wallet.assets) || !isRecord(value.waCounters) || !isRecord(value.settings)) {
+    return false;
+  }
+  if (!isRecord(value.revenueSeries)) return false;
+
+  const arrays = [
+    value.leads,
+    value.txs,
+    value.campaigns,
+    value.chats,
+    value.automationRules,
+    value.audits,
+    value.sessions,
+    value.devices,
+    value.notifications,
+    value.points.ledger,
+    value.revenueSeries.daily,
+    value.revenueSeries.weekly,
+    value.revenueSeries.monthly,
+  ];
+  return (
+    Number.isFinite(value.wallet.usd) &&
+    Object.values(value.wallet.assets).every(
+      (balance) => typeof balance === 'number' && Number.isFinite(balance)
+    ) &&
+    Number.isFinite(value.points.balance) &&
+    Number.isFinite(value.points.pending) &&
+    Number.isFinite(value.points.redeemed) &&
+    arrays.every(Array.isArray) &&
+    Number.isFinite(value.activeChat) &&
+    isRecord(value.waCounters) &&
+    Number.isFinite(value.waCounters.sent) &&
+    Number.isFinite(value.waCounters.delivered) &&
+    Number.isFinite(value.waCounters.replies)
+  );
+}
+
+function parseStoredState(raw: string, source: string): EcosystemState {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`${source} contains invalid JSON.`, { cause: error });
+  }
+  if (!isEcosystemState(parsed)) {
+    throw new Error(`${source} does not match the workspace state structure.`);
+  }
+  return parsed;
+}
 
 export const INITIAL_MARKET_PRICES: Record<AssetSymbol, number> = {
   BTC: 0,
@@ -120,12 +180,7 @@ export async function loadDb(): Promise<EcosystemState> {
       .bind('workspace')
       .first<{ state: string }>();
     if (row?.state) {
-      try {
-        const parsed = JSON.parse(row.state) as EcosystemState;
-        if (parsed?.wallet && Array.isArray(parsed.leads)) return parsed;
-      } catch {
-        // Replace malformed state with a clean workspace below.
-      }
+      return parseStoredState(row.state, 'Cloudflare D1 workspace state');
     }
     const initial = createDefaultState();
     await saveDb(initial);
@@ -133,25 +188,18 @@ export async function loadDb(): Promise<EcosystemState> {
   }
 
   ensureDbDir();
-  if (!fs.existsSync(DB_FILE)) {
-    const initial = createDefaultState();
-    await saveDb(initial);
-    return initial;
-  }
+  let raw: string;
   try {
-    const raw = fs.readFileSync(DB_FILE, 'utf8');
-    const parsed = JSON.parse(raw) as EcosystemState;
-    if (!parsed || !parsed.wallet || !Array.isArray(parsed.leads)) {
-      const reset = createDefaultState();
-      await saveDb(reset);
-      return reset;
+    raw = fs.readFileSync(DB_FILE, 'utf8');
+  } catch (error) {
+    if (isRecord(error) && error.code === 'ENOENT') {
+      const initial = createDefaultState();
+      await saveDb(initial);
+      return initial;
     }
-    return parsed;
-  } catch {
-    const reset = createDefaultState();
-    await saveDb(reset);
-    return reset;
+    throw error;
   }
+  return parseStoredState(raw, `Workspace state file ${DB_FILE}`);
 }
 
 export async function saveDb(state: EcosystemState): Promise<EcosystemState> {

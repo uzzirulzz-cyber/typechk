@@ -24,6 +24,17 @@ import {
 } from './server/db.ts';
 import { registerSalesAgentRoutes, initSalesAgentTables } from './server/salesagent.ts';
 import {
+  parseCampaign,
+  parseCreateLead,
+  parseLeadUpdate,
+  parsePointsAction,
+  parsePositiveId,
+  parseSettingsPatch,
+  parseTrade,
+  parseWalletTransaction,
+  parseWhatsAppMessage,
+} from './server/requestValidation.ts';
+import {
   draftWhatsAppReply,
   generateExecutiveInsights,
   scoreAndEnrichLead,
@@ -107,6 +118,15 @@ async function createApp(cfEnv: any = null): Promise<Express> {
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   }));
   app.use(pinoHttp({
+    redact: {
+      paths: [
+        'req.url',
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'res.headers["set-cookie"]',
+      ],
+      censor: '[REDACTED]',
+    },
     genReqId(request, response) {
       const existing = request.headers['x-request-id'];
       const requestId = typeof existing === 'string' && existing.length > 0
@@ -132,16 +152,8 @@ async function createApp(cfEnv: any = null): Promise<Express> {
   // app can serve, awaited so the first request never sees a missing schema.
   const salesEnv: any = cfEnv ?? (process.env as any);
   if (salesEnv?.DB) {
-    try {
-      await initSalesAgentTables(salesEnv);
-    } catch (e) {
-      console.error('Sales agent table init error:', e);
-    }
-    try {
-      await registerSalesAgentRoutes(app, salesEnv);
-    } catch (e) {
-      console.error('Sales agent routes error:', e);
-    }
+    await initSalesAgentTables(salesEnv);
+    await registerSalesAgentRoutes(app, salesEnv);
   }
 
   // Never serve sensitive raw OAuth/credential JSON attachments from /public/assets/aistudio
@@ -296,14 +308,13 @@ async function createApp(cfEnv: any = null): Promise<Express> {
 
   // Wallet transactions
   app.post('/api/wallet/transaction', async (req, res) => {
-    const { kind, amount, destination } = req.body ?? {};
-    if (kind !== 'deposit' && kind !== 'withdraw' && kind !== 'transfer') {
-      return res.status(400).json({ error: 'Invalid transaction type.' });
-    }
+    const parsed = parseWalletTransaction(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const { kind, amount, destination } = parsed.value;
     const result = await mutateWalletTransaction(
       kind,
-      Number(amount),
-      String(destination || 'Primary Account').slice(0, 120)
+      amount,
+      destination
     );
     if (result.error) {
       return res.status(400).json({ error: result.error });
@@ -314,12 +325,10 @@ async function createApp(cfEnv: any = null): Promise<Express> {
 
   // Digital Asset Exchange trades
   app.post('/api/trade', async (req, res) => {
-    const { side, symbol, quantity, unitPrice } = req.body ?? {};
-    const validSymbols: TradeAssetSymbol[] = ['BTC', 'ETH', 'SOL', 'XRP', 'BNB'];
-    if ((side !== 'buy' && side !== 'sell') || !validSymbols.includes(symbol)) {
-      return res.status(400).json({ error: 'Invalid trade side or asset symbol.' });
-    }
-    const result = await mutateTrade(side, symbol, Number(quantity), Number(unitPrice));
+    const parsed = parseTrade(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const { side, symbol, quantity, unitPrice } = parsed.value;
+    const result = await mutateTrade(side, symbol, quantity, unitPrice);
     if (result.error) {
       return res.status(400).json({ error: result.error });
     }
@@ -329,36 +338,38 @@ async function createApp(cfEnv: any = null): Promise<Express> {
 
   // LeadPulse21 & CRM Leads
   app.post('/api/leads', async (req, res) => {
-    const payload = req.body ?? {};
-    if (!payload.name || !String(payload.name).trim()) {
-      return res.status(400).json({ error: 'Lead name is required.' });
-    }
-    const { state, lead } = await mutateCreateLead(payload);
+    const parsed = parseCreateLead(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const { state, lead } = await mutateCreateLead(parsed.value);
     const eco = await fetchEcosystemCached(false);
     return res.status(201).json({ state: mergeCloudflareIntoState(state, eco), lead });
   });
 
   app.patch('/api/leads/:id', async (req, res) => {
-    const id = Number(req.params.id);
+    const id = parsePositiveId(req.params.id);
+    if (id === null) return res.status(400).json({ error: 'Lead ID must be a positive integer.' });
+    const parsed = parseLeadUpdate(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const patch = parsed.value;
     const base = await loadDb();
     const eco = await fetchEcosystemCached(false);
     const hydrated = mergeCloudflareIntoState(base, eco);
     const targetLead = hydrated.leads.find((l) => l.id === id);
 
-    if (targetLead?.externalId && req.body?.stage) {
-      await updateCloudflareAgentLeadStage(targetLead.externalId, req.body.stage);
+    if (targetLead?.externalId && patch.stage) {
+      await updateCloudflareAgentLeadStage(targetLead.externalId, patch.stage);
       cachedEco = null;
     }
 
     const existsLocally = base.leads.some((l) => l.id === id);
     if (!existsLocally && targetLead) {
-      base.leads.unshift({ ...targetLead, ...(req.body ?? {}), id });
+      base.leads.unshift({ ...targetLead, ...patch, id });
       await saveDb(base);
       const refreshedEco = await fetchEcosystemCached(true);
       return res.json(mergeCloudflareIntoState(await loadDb(), refreshedEco));
     }
 
-    const result = await mutateUpdateLead(id, req.body ?? {});
+    const result = await mutateUpdateLead(id, patch);
     if (result.error) {
       return res.status(404).json({ error: result.error });
     }
@@ -366,7 +377,8 @@ async function createApp(cfEnv: any = null): Promise<Express> {
   });
 
   app.delete('/api/leads/:id', async (req, res) => {
-    const id = Number(req.params.id);
+    const id = parsePositiveId(req.params.id);
+    if (id === null) return res.status(400).json({ error: 'Lead ID must be a positive integer.' });
     const state = await mutateDeleteLead(id);
     const eco = await fetchEcosystemCached(false);
     return res.json(mergeCloudflareIntoState(state, eco));
@@ -400,22 +412,16 @@ async function createApp(cfEnv: any = null): Promise<Express> {
 
   // Campaigns
   app.post('/api/campaigns', async (req, res) => {
-    const { name, industry, region, channel } = req.body ?? {};
-    if (!name || !String(name).trim()) {
-      return res.status(400).json({ error: 'Campaign name is required.' });
-    }
-    const state = await mutateCreateCampaign({
-      name: String(name),
-      industry: String(industry || 'Fintech'),
-      region: String(region || 'Global'),
-      channel,
-    });
+    const parsed = parseCampaign(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const state = await mutateCreateCampaign(parsed.value);
     const eco = await fetchEcosystemCached(false);
     return res.status(201).json(mergeCloudflareIntoState(state, eco));
   });
 
   app.post('/api/campaigns/:id/toggle', async (req, res) => {
-    const id = Number(req.params.id);
+    const id = parsePositiveId(req.params.id);
+    if (id === null) return res.status(400).json({ error: 'Campaign ID must be a positive integer.' });
     const state = await mutateToggleCampaign(id);
     const eco = await fetchEcosystemCached(false);
     return res.json(mergeCloudflareIntoState(state, eco));
@@ -423,8 +429,9 @@ async function createApp(cfEnv: any = null): Promise<Express> {
 
   // WhatsApp Hub
   app.post('/api/whatsapp/send', async (req, res) => {
-    const { chatId, text } = req.body ?? {};
-    const result = await mutateWhatsAppMessage(Number(chatId), String(text || ''));
+    const parsed = parseWhatsAppMessage(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const result = await mutateWhatsAppMessage(parsed.value.chatId, parsed.value.text);
     if (result.error) {
       return res.status(400).json({ error: result.error });
     }
@@ -432,29 +439,25 @@ async function createApp(cfEnv: any = null): Promise<Express> {
   });
 
   app.patch('/api/whatsapp/active', async (req, res) => {
-    const chatId = Number(req.body?.chatId);
+    const chatId = req.body?.chatId;
+    if (!Number.isSafeInteger(chatId) || Number(chatId) <= 0) {
+      return res.status(400).json({ error: 'chatId must be a positive integer.' });
+    }
     const state = await loadDb();
-    const target = state.chats.find((c) => c.id === chatId);
+    const target = state.chats.find((c) => c.id === Number(chatId));
     if (!target) {
       return res.status(404).json({ error: 'Chat not found.' });
     }
     target.unread = 0;
-    state.activeChat = chatId;
+    state.activeChat = Number(chatId);
     return res.json(await saveDb(state));
   });
 
   // Points & Rewards
   app.post('/api/points/action', async (req, res) => {
-    const { action, points, reason, rewardName, creditWallet } = req.body ?? {};
-    if (action !== 'earn' && action !== 'redeem' && action !== 'convert') {
-      return res.status(400).json({ error: 'Invalid points action.' });
-    }
-    const result = await mutatePointsAction(action, {
-      points: Number(points),
-      reason,
-      rewardName,
-      creditWallet: Boolean(creditWallet),
-    });
+    const parsed = parsePointsAction(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const result = await mutatePointsAction(parsed.value.action, parsed.value);
     if (result.error) {
       return res.status(400).json({ error: result.error });
     }
@@ -508,20 +511,12 @@ async function createApp(cfEnv: any = null): Promise<Express> {
 
   // Settings
   app.patch('/api/settings', async (req, res) => {
+    const parsed = parseSettingsPatch(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
     const state = await loadDb();
-    const body = req.body ?? {};
     state.settings = {
       ...state.settings,
-      ...(typeof body.organization === 'string' && { organization: body.organization.trim() }),
-      ...(typeof body.domain === 'string' && { domain: body.domain.trim() }),
-      ...(body.plan && { plan: body.plan }),
-      ...(body.baseCurrency && { baseCurrency: body.baseCurrency }),
-      ...(typeof body.twoFactorRequired === 'boolean' && {
-        twoFactorRequired: body.twoFactorRequired,
-      }),
-      ...(typeof body.amlAutoScreening === 'boolean' && {
-        amlAutoScreening: body.amlAutoScreening,
-      }),
+      ...parsed.value,
     };
     appendAudit(state, 'PlayBeat Admin', 'Workspace organization & security policy updated');
     return res.json(await saveDb(state));
@@ -549,7 +544,8 @@ async function createApp(cfEnv: any = null): Promise<Express> {
   });
 
   app.post('/api/ai/score-lead/:id', async (req, res) => {
-    const id = Number(req.params.id);
+    const id = parsePositiveId(req.params.id);
+    if (id === null) return res.status(400).json({ error: 'Lead ID must be a positive integer.' });
     const base = await loadDb();
     const eco = await fetchEcosystemCached(false);
     const merged = mergeCloudflareIntoState(base, eco);
@@ -747,12 +743,12 @@ async function createApp(cfEnv: any = null): Promise<Express> {
       await saveDb(dbState);
 
       res.type('html').send(renderOAuthCallbackHtml(true));
-    } catch (err: any) {
-      console.error('Google OAuth callback error:', err);
+    } catch (err) {
+      req.log.error({ err }, 'Google OAuth callback failed');
       res
         .status(500)
         .type('html')
-        .send(renderOAuthCallbackHtml(false, err?.message || 'Token exchange failed'));
+        .send(renderOAuthCallbackHtml(false, 'Token exchange failed'));
     }
   });
 

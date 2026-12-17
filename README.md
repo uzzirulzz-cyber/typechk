@@ -60,6 +60,16 @@ npm start
 
 `npm start` is intended for the Node/Express server. Set `NODE_ENV=production` before starting it so Express serves `dist/` instead of Vite middleware.
 
+To run the production server in Docker, create `.env` as above and run:
+
+```powershell
+docker compose up --build -d
+docker compose ps
+docker compose logs -f app
+```
+
+The Compose setup exposes the app on `http://localhost:3000`, checks `/api/health`, and stores local state in a persistent named volume. Provider credentials remain in the host `.env` file and are not copied into the image.
+
 ## Scripts
 
 | Command | Purpose |
@@ -143,6 +153,7 @@ Provider credentials are validated at the integration boundary before an externa
 ## Testing
 
 Vitest and Supertest test Express routes and OAuth state behavior without live provider credentials.
+Coverage gates protect the database and request-validation modules; the full report also shows untested integrations.
 
 ```powershell
 npm test
@@ -153,15 +164,9 @@ External provider behavior should be covered through focused mocks or contract f
 
 ## Continuous integration
 
-GitHub Actions runs on pushes and pull requests:
+GitHub Actions runs independent test/coverage, typecheck, production build, and dependency-audit jobs on pushes and pull requests. A failing check does not block the other jobs from reporting their results. Dependabot checks npm packages and GitHub Actions weekly.
 
-1. Fresh `npm ci` install
-2. Vitest and coverage
-3. Production dependency audit
-4. TypeScript validation
-5. Production frontend build
-
-The workflow is in `.github/workflows/ci.yml`.
+The workflow and dependency-update configuration are in `.github/workflows/ci.yml` and `.github/dependabot.yml`.
 
 ## Cloudflare deployment
 
@@ -202,4 +207,4 @@ See:
 
 ## License
 
-This repository is private and proprietary unless separately licensed in writing.
+This project is distributed under the Apache License 2.0. See [LICENSE](./LICENSE) for the full text.
