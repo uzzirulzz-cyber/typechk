@@ -75,6 +75,31 @@ The application is usable with demo/local state when provider credentials are ab
 | Qatom API | Agentic commerce platform |
 | Polar.sh | Payment gateway |
 | GitHub | Storefront catalog source |
+| MongoDB | Lead, quote, payment, project storage |
+| Neon Object Storage | R2-compatible persistent storage |
+
+### Data Storage Layers
+
+#### MongoDB (Sales Routes)
+5 MongoDB collections for autonomous sales agents:
+
+| Bucket | Collection | Indexes | Agent |
+|--------|-----------|---------|-------|
+| **leads** | `prospects` | `{id:1}`, `{score:-1, stage:1}`, `{company:1}` | Agent 01 |
+| **prospects** | `customer_interactions` | `{id:1}`, `{lead_id:1}`, `{status:1}` | Agent 02 |
+| **quotes** | `quotes` | `{id:1}`, `{reference:1}`, `{status:1}` | Agent 03 |
+| **payments** | `payments` | `{id:1}`, `{txid:1}`, `{status:1}` | Agent 04 |
+| **projects** | `projects` | `{id:1}`, `{status:1}`, `{delivered_at:-1}` | Agent 05 |
+
+#### Neon Object Storage Buckets
+| Bucket | Purpose | Access |
+|--------|---------|--------|
+| `uploads` | File uploads | private |
+| `leads` | Lead data storage | private |
+| `prospects` | Prospect profiles | private |
+| `quotes` | Quote documents | private |
+| `payments` | Payment records | private |
+| `projects` | Project files | private |
 
 ### Testing & Quality
 | Technology | Purpose |
