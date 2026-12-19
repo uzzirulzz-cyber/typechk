@@ -49,6 +49,7 @@ SENDER_ADDRESS = "PlayBeat Digital, Dubai, UAE"
 OWNER_EMAIL = "admin@playbeat.digital"
 PLAYBEAT_PIN = "102201"
 ADMIN_TOKEN = "admin-token-secret-change-in-production"
+NVIDIA_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
 
 [[d1_databases]]
 binding = "DB"
