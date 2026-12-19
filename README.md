@@ -56,9 +56,19 @@ The application is usable with demo/local state when provider credentials are ab
 | Express Rate Limit | 8.x | API rate limiting |
 
 ### AI / Integrations
+
+#### NVIDIA Technologies
 | Technology | Purpose |
 |------------|---------|
-| Google GenAI | Gemini AI for insights and lead scoring |
+| NVIDIA Gemini API | AI insights, lead scoring, and draft content generation |
+| NVIDIA Inference API | LLM inference for autonomous agent reasoning |
+| NVIDIA NIM | Model deployment and management |
+| CUDA-Q | Hardware-accelerated quantum computing for optimization |
+
+#### Cloud & Infrastructure
+| Technology | Purpose |
+|------------|---------|
+| Google GenAI | Alternative AI insights engine |
 | Meta Graph API | WhatsApp Cloud API, Conversions API |
 | Resend | Email delivery for outreach |
 | TRON Grid API | USDT TRC-20 payment verification |
@@ -74,6 +84,33 @@ The application is usable with demo/local state when provider credentials are ab
 | ESBuild | Bundler for tests |
 | ESLint | Code linting |
 | TypeScript | Static type checking |
+
+### NVIDIA GPU Infrastructure
+
+The PlayBeat AI Sales Force operates on NVIDIA GPU infrastructure for high-performance AI inference:
+
+| Component | Version | Purpose |
+|------------|---------|---------|
+| NVIDIA CUDA | 12.x | GPU parallel computing platform |
+| NVIDIA TensorRT-LLM | Latest | Optimized LLM inference |
+| NVIDIA Triton Inference Server | Latest | Model serving and orchestration |
+| NVIDIA NIM | Latest | Pre-trained model deployment |
+| vLLM | Latest | High-throughput LLM serving |
+| CUDA-Q | Latest | Quantum circuit simulation and optimization |
+
+**GPU Compute Features:**
+- Dynamic inference scheduling across multiple models
+- Model routing based on task requirements
+- Automatic memory management for concurrent agent execution
+- GPU health monitoring and workload redistribution
+- Fallback to CPU for graceful degradation
+
+**AI Models Deployed:**
+- Business research and opportunity identification
+- Lead qualification and scoring
+- Commercial reasoning and negotiation
+- Document and quotation generation
+- Customer communication and engagement
 
 ## Requirements
 
