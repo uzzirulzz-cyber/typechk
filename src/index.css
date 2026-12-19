@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ==== COMFYUI-STYLE VISUAL EFFECTS ==== */
 @layer base {
   :root {
     --pb-bg: #080f17;
@@ -14,6 +15,12 @@
     --pb-topbar: rgba(12, 21, 31, 0.94);
     --pb-text: #e7eef6;
     --pb-muted: #93a4b7;
+    /* ComfyUI-style glow colors */
+    --glow-blue: rgba(93, 163, 245, 0.3);
+    --glow-cyan: rgba(67, 224, 255, 0.25);
+    --glow-purple: rgba(167, 139, 250, 0.2);
+    --glow-green: rgba(44, 197, 137, 0.25);
+    --glow-pink: rgba(255, 64, 129, 0.2);
   }
 
   html,
@@ -39,6 +46,159 @@
   }
 }
 
+/* ==== COMFYUI GLASS EFFECTS ==== */
+.pb-glass {
+  background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 1rem;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  transition: all 0.3s ease;
+}
+
+.pb-glass:hover {
+  box-shadow: 0 12px 48px rgba(93, 163, 245, 0.25);
+  transform: translateY(-2px);
+}
+
+/* ==== COMFYUI GLOW EFFECTS ==== */
+.pb-glow-blue {
+  position: relative;
+  overflow: hidden;
+}
+
+.pb-glow-blue::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  background: linear-gradient(45deg, transparent, var(--glow-blue), transparent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.pb-glow-blue:hover::before {
+  opacity: 1;
+}
+
+.pb-glow-cyan {
+  position: relative;
+  overflow: hidden;
+}
+
+.pb-glow-cyan::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  background: linear-gradient(90deg, var(--glow-cyan), transparent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.pb-glow-cyan:hover::before {
+  opacity: 1;
+}
+
+.pb-glow-purple {
+  position: relative;
+  overflow: hidden;
+}
+
+.pb-glow-purple::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  background: linear-gradient(135deg, var(--glow-purple), transparent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.pb-glow-purple:hover::before {
+  opacity: 1;
+}
+
+/* ==== COMFYUI PARTICLE BACKGROUND ==== */
+.pb-particle-bg {
+  position: relative;
+  overflow: hidden;
+}
+
+.pb-particle-bg::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 20% 50%, rgba(93, 163, 245, 0.1) 0%, transparent 30%),
+              radial-gradient(circle at 80% 30%, rgba(67, 224, 255, 0.1) 0%, transparent 30%),
+              radial-gradient(circle at 40% 70%, rgba(167, 139, 250, 0.1) 0%, transparent 30%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.pb-particle-bg > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ==== COMFYUI ANIMATED ELEMENTS ==== */
+@keyframes pbPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.8; transform: scale(1.02); }
+}
+
+@keyframes pbGlow {
+  0% { box-shadow: 0 0 0 0 rgba(93, 163, 245, 0); }
+  50% { box-shadow: 0 0 20px 5px rgba(93, 163, 245, 0.3); }
+  100% { box-shadow: 0 0 0 0 rgba(93, 163, 245, 0); }
+}
+
+@keyframes pbFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+.pb-animated {
+  animation: pbPulse 3s ease-in-out infinite;
+}
+
+.pb-glow-animation {
+  animation: pbGlow 2s ease-in-out infinite;
+}
+
+.pb-float {
+  animation: pbFloat 4s ease-in-out infinite;
+}
+
+/* ==== COMFYUI RAINBOW GRADIENT ==== */
+.pb-rainbow-bg {
+  background: linear-gradient(45deg, 
+    rgba(93, 163, 245, 0.1),
+    rgba(67, 224, 255, 0.1),
+    rgba(167, 139, 250, 0.1),
+    rgba(44, 197, 137, 0.1));
+  background-size: 400% 400%;
+  animation: pbRainbowGradient 15s ease infinite;
+}
+
+@keyframes pbRainbowGradient {
+  0% { background-position: 0% 50%; }
+  25% { background-position: 100% 50%; }
+  50% { background-position: 50% 50%; }
+  75% { background-position: 0% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+/* ==== COMFYUI GRID BACKGROUND ==== */
+.pb-grid-bg {
+  background-image: 
+    linear-gradient(to right, rgba(255,255,255,.02) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255,255,255,.02) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* ==== CORE STYLES ==== */
 .pb-bg-mesh {
   background-color: var(--pb-bg);
 }
@@ -47,6 +207,7 @@
   background: var(--pb-surface);
   border: 1px solid var(--pb-border);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  transition: all 0.3s ease;
 }
 
 .pb-card-hover {
