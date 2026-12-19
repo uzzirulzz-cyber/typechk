@@ -28,6 +28,32 @@ export async function initMongoDb(): Promise<void> {
   await database.collection('leads').createIndex({ id: 1 }, { unique: true });
   await database.collection('transactions').createIndex({ id: 1 }, { unique: true });
   await database.collection('audits').createIndex({ time: -1 });
+
+  // 5 Sales Agent Buckets (MongoDB Collections)
+  // Agent 01 - Intelligence/Prospecting
+  await database.collection('prospects').createIndex({ id: 1 }, { unique: true });
+  await database.collection('prospects').createIndex({ score: -1, stage: 1 });
+  await database.collection('prospects').createIndex({ company: 1 });
+
+  // Agent 02 - Development/Customer Acquisition
+  await database.collection('customer_interactions').createIndex({ id: 1 }, { unique: true });
+  await database.collection('customer_interactions').createIndex({ lead_id: 1 });
+  await database.collection('customer_interactions').createIndex({ status: 1 });
+
+  // Agent 03 - Quotation Specialist
+  await database.collection('quotes').createIndex({ id: 1 }, { unique: true });
+  await database.collection('quotes').createIndex({ reference: 1 }, { unique: true });
+  await database.collection('quotes').createIndex({ status: 1 });
+
+  // Agent 04 - Negotiation/Revenue Closing
+  await database.collection('payments').createIndex({ id: 1 }, { unique: true });
+  await database.collection('payments').createIndex({ txid: 1 }, { unique: true });
+  await database.collection('payments').createIndex({ status: 1 });
+
+  // Agent 05 - Fulfillment/Customer Success
+  await database.collection('projects').createIndex({ id: 1 }, { unique: true });
+  await database.collection('projects').createIndex({ status: 1 });
+  await database.collection('projects').createIndex({ delivered_at: -1 });
 }
 
 export async function loadMongoState(): Promise<EcosystemState | null> {
