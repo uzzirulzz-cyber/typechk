@@ -58,12 +58,15 @@ The application is usable with demo/local state when provider credentials are ab
 ### AI / Integrations
 
 #### NVIDIA Technologies
-| Technology | Purpose |
-|------------|---------|
-| NVIDIA Gemini API | AI insights, lead scoring, and draft content generation |
-| NVIDIA Inference API | LLM inference for autonomous agent reasoning |
-| NVIDIA NIM | Model deployment and management |
-| CUDA-Q | Hardware-accelerated quantum computing for optimization |
+| Technology | Version | Purpose |
+|------------|---------|---------|
+| NVIDIA Gemini API | v1beta1 | AI insights, lead scoring, draft content generation, executive reporting |
+| NVIDIA Inference API | Latest | LLM inference for autonomous agent reasoning and conversation |
+| NVIDIA NIM | Latest | Pre-trained model deployment and management |
+| NVIDIA Triton Inference Server | Latest | High-throughput model serving, ensemble routing |
+| NVIDIA TensorRT-LLM | Latest | Optimized LLM inference for production |
+| vLLM | Latest | High-throughput LLM serving cluster |
+| CUDA-Q | Latest | Quantum circuit simulation and optimization for complex problem solving |
 
 #### Cloud & Infrastructure
 | Technology | Purpose |
@@ -357,6 +360,12 @@ Copy `.env.example` to `.env` and populate only the integrations you use. Never 
 | `RESEND_API_KEY`, `OWNER_EMAIL`, `SENDER_CHANNEL`, `SENDER_FROM`, `SENDER_NAME`, `SENDER_ADDRESS` | Outreach email delivery and sender identity |
 | `USDT_ADDRESS` | TRON TRC-20 USDT wallet address |
 | `TRONGRID_API_KEY` | TRON Grid API for payment verification |
+| `CLOUDFLARE_R2_ACCESS_KEY_ID`, `CLOUDFLARE_R2_SECRET_ACCESS_KEY` | Cloudflare R2 S3-compatible credentials |
+| `NVIDIA_API_KEY` | NVIDIA Inference API, NIM, and TensorRT-LLM access |
+| `NVIDIAGEMINI_API_KEY` | Alternative Gemini API key for AI insights |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | AWS S3-compatible storage credentials |
+| `cfat_*` | Cloudflare API token for live DNS/R2 operations |
+| `EAAPath...` | Meta Graph API access token for WhatsApp and CAPI |
 | `PORT`, `NODE_ENV`, `DISABLE_HMR`, `CLOUDFLARE_WORKER` | Local and Worker runtime behavior |
 
 In production, store secrets in the Cloudflare Worker secret store or the Node hosting platform's secret manager. Public identifiers such as account IDs and project IDs are not secrets; private credentials are never included in `wrangler.toml`.
