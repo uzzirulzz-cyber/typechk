@@ -1,9 +1,10 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import crypto from 'node:crypto';
+// Load Neon env vars (.env.local is written by `neon link`/`deploy`), then .env.
+dotenv.config({ path: ['.env.local', '.env'], override: false });
 import cookieParser from 'cookie-parser';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
-import pinoHttp from 'pino-http';
 import { rateLimit } from 'express-rate-limit';
 import path from 'path';
 import { pathToFileURL } from 'node:url';
@@ -39,6 +40,7 @@ import {
   generateExecutiveInsights,
   scoreAndEnrichLead,
 } from './server/ai.ts';
+import { createAllAgents, startOrchestration, stopOrchestration } from './server/agents/index.ts';
 import {
   createCloudflareDnsRecord,
   createR2Bucket,
@@ -117,25 +119,30 @@ async function createApp(cfEnv: any = null): Promise<Express> {
     contentSecurityPolicy: false,
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   }));
-  app.use(pinoHttp({
-    redact: {
-      paths: [
-        'req.url',
-        'req.headers.authorization',
-        'req.headers.cookie',
-        'res.headers["set-cookie"]',
-      ],
-      censor: '[REDACTED]',
-    },
-    genReqId(request, response) {
-      const existing = request.headers['x-request-id'];
-      const requestId = typeof existing === 'string' && existing.length > 0
-        ? existing
-        : crypto.randomUUID();
-      response.setHeader('x-request-id', requestId);
-      return requestId;
-    },
-  }));
+
+  // pino-http is a Node-only dev logger; Cloudflare Workers handle logging natively.
+  if (process.env.CLOUDFLARE_WORKER !== 'true') {
+    const pinoHttp = (await import('pino-http')).default;
+    app.use(pinoHttp({
+      redact: {
+        paths: [
+          'req.url',
+          'req.headers.authorization',
+          'req.headers.cookie',
+          'res.headers["set-cookie"]',
+        ],
+        censor: '[REDACTED]',
+      },
+      genReqId(request, response) {
+        const existing = request.headers['x-request-id'];
+        const requestId = typeof existing === 'string' && existing.length > 0
+          ? existing
+          : crypto.randomUUID();
+        response.setHeader('x-request-id', requestId);
+        return requestId;
+      },
+    }));
+  }
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
@@ -1438,9 +1445,25 @@ async function createApp(cfEnv: any = null): Promise<Express> {
 
 export async function startLocalServer(): Promise<Express> {
   const app = await getExpressApp(null);
+  
+  // Initialize and start the five autonomous AI sales agents
+  createAllAgents();
+  await startOrchestration();
+  console.log('[Server] Autonomous AI Sales Force orchestration started');
+  
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`PLAYBEAT GLOBAL ECOSYSTEM server running on http://0.0.0.0:${PORT}`);
   });
+  
+  // Graceful shutdown
+  const shutdown = async () => {
+    console.log('[Server] Shutting down...');
+    await stopOrchestration();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+  
   return app;
 }
 

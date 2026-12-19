@@ -7,6 +7,8 @@ import type {
   LeadStage,
   TradeAssetSymbol,
 } from '../src/types.ts';
+import { isNeonConfigured, loadNeonState, saveNeonState } from './neon.ts';
+import { isMongoConfigured, loadMongoState, saveMongoState } from './mongo.ts';
 
 const DATA_DIR = process.env.PLAYBEAT_DATA_DIR
   ? path.resolve(process.env.PLAYBEAT_DATA_DIR)
@@ -173,6 +175,24 @@ async function getWorkerDb(): Promise<D1DatabaseLike | null> {
 }
 
 export async function loadDb(): Promise<EcosystemState> {
+  // MongoDB Atlas is the central source of truth.
+  if (isMongoConfigured()) {
+    const mongoState = await loadMongoState();
+    if (mongoState) return mongoState;
+    const initial = createDefaultState();
+    await saveMongoState(initial);
+    return initial;
+  }
+
+  // Neon Postgres is the central source of truth.
+  if (isNeonConfigured()) {
+    const neonState = await loadNeonState();
+    if (neonState) return neonState;
+    const initial = createDefaultState();
+    await saveNeonState(initial);
+    return initial;
+  }
+
   const workerDb = await getWorkerDb();
   if (workerDb) {
     const row = await workerDb
@@ -203,6 +223,18 @@ export async function loadDb(): Promise<EcosystemState> {
 }
 
 export async function saveDb(state: EcosystemState): Promise<EcosystemState> {
+  // MongoDB Atlas is the central source of truth.
+  if (isMongoConfigured()) {
+    await saveMongoState(state);
+    return state;
+  }
+
+  // Neon Postgres is the central source of truth.
+  if (isNeonConfigured()) {
+    await saveNeonState(state);
+    return state;
+  }
+
   const workerDb = await getWorkerDb();
   if (workerDb) {
     await workerDb

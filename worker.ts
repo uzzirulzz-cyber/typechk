@@ -584,6 +584,16 @@ export default {
       return handler.fetch(request, env, ctx);
     }
 
+    // Machine-to-machine sales-agent access: a valid Bearer ADMIN_TOKEN bypasses the
+    // browser-session gate for /api/sales/*. The Express layer re-validates the token.
+    if (url.pathname.startsWith('/api/sales/') && env.ADMIN_TOKEN) {
+      const authorization = request.headers.get('Authorization') || '';
+      const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+      if (bearer && equalStrings(bearer, env.ADMIN_TOKEN)) {
+        return handler.fetch(request, env, ctx);
+      }
+    }
+
     if (!(await hasValidSession(request, env.PLAYBEAT_PIN))) {
       if (url.pathname.startsWith('/api/') || request.method !== 'GET') {
         return Response.json({ error: 'Authentication required.' }, { status: 401 });

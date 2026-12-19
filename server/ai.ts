@@ -1,15 +1,121 @@
-import { GoogleGenAI } from '@google/genai';
 import type { AiInsightReport, EcosystemState, Lead } from '../src/types.ts';
 
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return null;
+const NVIDIA_API_BASE = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const NVIDIA_MODEL = (process.env['NVIDIA_MODEL'] || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning').trim();
+const NVIDIA_API_KEY = (process.env['NVIDIA_API_KEY'] || '').trim();
+
+interface NvidiaMessage {
+  role: 'system' | 'user';
+  content: string;
+}
+
+interface NvidiaChatResponse {
+  choices?: Array<{
+    finish_reason?: string;
+    message?: {
+      content?: string | null;
+      reasoning_content?: string | null;
+      refusal?: string | null;
+    };
+  }>;
+  error?: { message?: string } | null;
+}
+
+interface NvidiaCallOptions {
+  maxTokens?: number;
+  reasoningBudget?: number;
+  jsonMode?: boolean;
+}
+
+export async function callNvidia(
+  messages: NvidiaMessage[],
+  options: NvidiaCallOptions = {}
+): Promise<{ text?: string; error?: string; statusCode?: number }> {
+  if (!NVIDIA_API_KEY) {
+    return { error: 'NVIDIA_API_KEY is not configured in Settings > Secrets.', statusCode: 503 };
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
+
+  const maxTokens = options.maxTokens ?? 8192;
+  const reasoningBudget = options.reasoningBudget ?? 4096;
+
+  try {
+    const res = await fetch(NVIDIA_API_BASE, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${NVIDIA_API_KEY}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: NVIDIA_MODEL,
+        messages,
+        max_tokens: maxTokens,
+        reasoning_budget: reasoningBudget,
+        stream: false,
+        temperature: 0.6,
+        top_p: 0.95,
+        ...(options.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+      }),
+    });
+
+    const payload = (await res.json().catch(() => null)) as NvidiaChatResponse | null;
+
+    if (!res.ok) {
+      return {
+        error: payload?.error?.message || `NVIDIA API request failed (${res.status}).`,
+        statusCode: res.status >= 500 || res.status === 429 ? 502 : res.status,
+      };
+    }
+
+    const choice = payload?.choices?.[0];
+    const text = (choice?.message?.content || '').trim();
+    if (!text) {
+      return {
+        error:
+          choice?.message?.refusal ||
+          (choice?.finish_reason === 'length'
+            ? 'NVIDIA response exceeded its token budget.'
+            : 'NVIDIA returned an empty response.'),
+        statusCode: 502,
+      };
+    }
+
+    return { text };
+  } catch (err: any) {
+    return {
+      error: err?.message || 'Unable to reach the NVIDIA API.',
+      statusCode: 502,
+    };
+  }
+}
+
+function extractJsonObject(text: string): Record<string, unknown> | null {
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidates: string[] = [fenced?.[1] ?? trimmed];
+
+  const firstBrace = candidates[0].indexOf('{');
+  const lastBrace = candidates[0].lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(candidates[0].slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return null;
+}
+
+function toNumber(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
 }
 
 export async function generateExecutiveInsights(state: EcosystemState): Promise<{
@@ -17,21 +123,13 @@ export async function generateExecutiveInsights(state: EcosystemState): Promise<
   error?: string;
   statusCode?: number;
 }> {
-  const ai = getGeminiClient();
-  if (!ai) {
-    return {
-      error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
-      statusCode: 503,
-    };
-  }
-
   const runningCampaigns = state.campaigns.filter((c) => c.status === 'Running');
   const qualifiedLeads = state.leads.filter((l) => l.stage === 'Qualified' || l.stage === 'Won');
   const totalPipeline = state.leads
     .filter((l) => l.stage !== 'Lost' && l.stage !== 'Won')
     .reduce((acc, l) => acc + l.dealValue, 0);
 
-  const prompt = `Analyze the following live enterprise telemetry for PLAYBEAT DIGITAL (PRIVATE) LIMITED ("PLAYBEAT GLOBAL ECOSYSTEM") and return concise executive intelligence:
+  const telemetry = `Analyze the following live enterprise telemetry for PLAYBEAT DIGITAL (PRIVATE) LIMITED ("PLAYBEAT GLOBAL ECOSYSTEM") and return concise executive intelligence:
 - Available Cash USD: $${state.wallet.usd.toFixed(2)}
 - Points Balance: ${state.points.balance} pts
 - Active Leads in CRM sample: ${state.leads.length} (Qualified/Won: ${qualifiedLeads.length}, Open Pipeline Value: $${totalPipeline})
@@ -39,58 +137,47 @@ export async function generateExecutiveInsights(state: EcosystemState): Promise<
 - WhatsApp Hub: ${state.waCounters.sent} sent, ${state.waCounters.delivered} delivered, ${state.waCounters.replies} replies
 - Infrastructure Nodes: ${state.devices.filter((d) => d.status === 'online').length}/${state.devices.length} online`;
 
-  try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-4-hydrogen',
-      input: prompt,
-      system_instruction:
-        'You are the chief financial and growth intelligence engine for PLAYBEAT GLOBAL ECOSYSTEM. Provide sharp, actionable, quantitative executive insights grounded strictly in the provided telemetry.',
-      generation_config: { thinking_level: 'low' },
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            summary: { type: 'string', description: 'Two-sentence executive overview.' },
-            leadQualityPct: { type: 'number', description: 'Estimated lead quality score 0-100.' },
-            campaignRoiPct: { type: 'number', description: 'Blended campaign ROI percentage.' },
-            projectedGrowthPct: { type: 'number', description: 'Projected next-quarter growth percentage.' },
-            recommendations: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  title: { type: 'string' },
-                  impact: { type: 'string' },
-                  module: { type: 'string' },
-                },
-                required: ['title', 'impact', 'module'],
-              },
-            },
-          },
-          required: ['summary', 'leadQualityPct', 'campaignRoiPct', 'projectedGrowthPct', 'recommendations'],
-        },
+  const result = await callNvidia(
+    [
+      {
+        role: 'system',
+        content:
+          'You are the chief financial and growth intelligence engine for PLAYBEAT GLOBAL ECOSYSTEM. Provide sharp, actionable, quantitative executive insights grounded strictly in the provided telemetry. Return ONLY compact JSON with keys: summary (string), leadQualityPct (number 0-100), campaignRoiPct (number), projectedGrowthPct (number), recommendations (array of {title, impact, module}).',
       },
-    });
+      { role: 'user', content: telemetry },
+    ],
+    { jsonMode: true, maxTokens: 8192, reasoningBudget: 4096 }
+  );
 
-    const raw = interaction.output_text?.trim();
-    if (!raw) {
-      return { error: 'Gemini returned an empty response.', statusCode: 502 };
-    }
-    const parsed = JSON.parse(raw);
-    return {
-      report: {
-        ...parsed,
-        generatedAt: new Date().toISOString(),
-      },
-    };
-  } catch (err: any) {
-    const message = err?.message || 'Upstream Gemini API request failed.';
-    const status = err?.status === 403 || err?.status === 400 ? err.status : 502;
-    return { error: message, statusCode: status };
+  if (result.error || !result.text) {
+    return { error: result.error || 'NVIDIA returned an empty response.', statusCode: result.statusCode || 502 };
   }
+
+  const parsed = extractJsonObject(result.text);
+  if (!parsed) {
+    return { error: 'NVIDIA returned an unparsable executive report.', statusCode: 502 };
+  }
+
+  const recommendations = Array.isArray(parsed.recommendations)
+    ? parsed.recommendations
+        .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+        .map((item) => ({
+          title: String(item.title ?? 'Recommendation'),
+          impact: String(item.impact ?? ''),
+          module: String(item.module ?? 'CRM'),
+        }))
+    : [];
+
+  return {
+    report: {
+      summary: String(parsed.summary ?? ''),
+      leadQualityPct: toNumber(parsed.leadQualityPct),
+      campaignRoiPct: toNumber(parsed.campaignRoiPct),
+      projectedGrowthPct: toNumber(parsed.projectedGrowthPct),
+      recommendations,
+      generatedAt: new Date().toISOString(),
+    },
+  };
 }
 
 export async function scoreAndEnrichLead(lead: Lead): Promise<{
@@ -100,15 +187,16 @@ export async function scoreAndEnrichLead(lead: Lead): Promise<{
   error?: string;
   statusCode?: number;
 }> {
-  const ai = getGeminiClient();
-  if (!ai) {
-    return { error: 'GEMINI_API_KEY is not configured in Settings > Secrets.', statusCode: 503 };
-  }
-
-  try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-4-hydrogen',
-      input: `Evaluate this B2B lead for PlayBeat Global Ecosystem:
+  const result = await callNvidia(
+    [
+      {
+        role: 'system',
+        content:
+          'Score B2B lead quality (1-100) and suggest one concrete next sales action. Return ONLY compact JSON with keys: score (integer), rationale (string), nextAction (string).',
+      },
+      {
+        role: 'user',
+        content: `Evaluate this B2B lead for PlayBeat Global Ecosystem:
 Name: ${lead.name}
 Company: ${lead.company}
 Country: ${lead.country}
@@ -117,35 +205,25 @@ Stage: ${lead.stage}
 Deal Value: $${lead.dealValue}
 WhatsApp Verified: ${lead.whatsappVerified}
 Notes: ${lead.notes}`,
-      system_instruction: 'Score B2B lead quality (1-100) and suggest one concrete next sales action.',
-      generation_config: { thinking_level: 'low' },
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            score: { type: 'integer' },
-            rationale: { type: 'string' },
-            nextAction: { type: 'string' },
-          },
-          required: ['score', 'rationale', 'nextAction'],
-        },
       },
-    });
+    ],
+    { jsonMode: true, maxTokens: 4096, reasoningBudget: 2048 }
+  );
 
-    const raw = interaction.output_text?.trim();
-    if (!raw) return { error: 'Empty AI response.', statusCode: 502 };
-    const parsed = JSON.parse(raw);
-    return {
-      score: Math.max(1, Math.min(100, Number(parsed.score) || lead.score)),
-      rationale: parsed.rationale,
-      nextAction: parsed.nextAction,
-    };
-  } catch (err: any) {
-    return { error: err?.message || 'AI lead scoring failed.', statusCode: 502 };
+  if (result.error || !result.text) {
+    return { error: result.error || 'AI lead scoring failed.', statusCode: result.statusCode || 502 };
   }
+
+  const parsed = extractJsonObject(result.text);
+  if (!parsed) {
+    return { error: 'AI lead scoring returned an unparsable response.', statusCode: 502 };
+  }
+
+  return {
+    score: Math.max(1, Math.min(100, toNumber(parsed.score, lead.score))),
+    rationale: String(parsed.rationale ?? ''),
+    nextAction: String(parsed.nextAction ?? ''),
+  };
 }
 
 export async function draftWhatsAppReply(
@@ -153,30 +231,29 @@ export async function draftWhatsAppReply(
   company: string,
   recentMessages: Array<{ direction: string; text: string }>
 ): Promise<{ reply?: string; error?: string; statusCode?: number }> {
-  const ai = getGeminiClient();
-  if (!ai) {
-    return { error: 'GEMINI_API_KEY is not configured in Settings > Secrets.', statusCode: 503 };
-  }
-
   const transcript = recentMessages
     .slice(-6)
     .map((m) => `${m.direction === 'in' ? contactName : 'PlayBeat Agent'}: ${m.text}`)
     .join('\n');
 
-  try {
-    const interaction = await ai.interactions.create({
-      model: 'gemini-4-hydrogen',
-      input: `Draft a crisp, professional WhatsApp Business reply to ${contactName} (${company}) based on this conversation:\n${transcript}`,
-      system_instruction:
-        'You represent PlayBeat Digital (Private) Limited. Keep WhatsApp replies under 45 words, helpful, concrete, and ready to send without placeholders.',
-      generation_config: { thinking_level: 'low' },
-      store: false,
-    });
+  const result = await callNvidia(
+    [
+      {
+        role: 'system',
+        content:
+          'You represent PlayBeat Digital (Private) Limited. Keep WhatsApp replies under 45 words, helpful, concrete, and ready to send without placeholders. Return only the reply text.',
+      },
+      {
+        role: 'user',
+        content: `Draft a crisp, professional WhatsApp Business reply to ${contactName} (${company}) based on this conversation:\n${transcript}`,
+      },
+    ],
+    { maxTokens: 2048, reasoningBudget: 1024 }
+  );
 
-    const text = interaction.output_text?.trim();
-    if (!text) return { error: 'Empty AI response.', statusCode: 502 };
-    return { reply: text };
-  } catch (err: any) {
-    return { error: err?.message || 'AI reply drafting failed.', statusCode: 502 };
+  if (result.error || !result.text) {
+    return { error: result.error || 'AI reply drafting failed.', statusCode: result.statusCode || 502 };
   }
+
+  return { reply: result.text };
 }

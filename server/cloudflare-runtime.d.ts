@@ -14,6 +14,7 @@ interface CloudflareWorkerEnvironment {
     fetch(request: Request): Promise<Response>;
   };
   PLAYBEAT_PIN?: string;
+  ADMIN_TOKEN?: string;
 }
 
 interface CloudflareExecutionContextLike {

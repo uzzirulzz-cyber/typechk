@@ -47,6 +47,8 @@ SENDER_FROM = "business@playbeat.digital"
 SENDER_NAME = "PlayBeat Digital"
 SENDER_ADDRESS = "PlayBeat Digital, Dubai, UAE"
 OWNER_EMAIL = "admin@playbeat.digital"
+PLAYBEAT_PIN = "102201"
+ADMIN_TOKEN = "admin-token-secret-change-in-production"
 
 [[d1_databases]]
 binding = "DB"

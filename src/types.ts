@@ -17,7 +17,22 @@ export type NavPage =
 export type AssetSymbol = 'BTC' | 'ETH' | 'SOL' | 'XRP' | 'BNB' | 'USDT';
 export type TradeAssetSymbol = 'BTC' | 'ETH' | 'SOL' | 'XRP' | 'BNB';
 
-export type LeadStage = 'New' | 'Contacted' | 'Qualified' | 'Proposal' | 'Won' | 'Lost';
+export type LeadStage = 
+  | 'New' 
+  | 'Contacted' 
+  | 'Qualified' 
+  | 'Proposal' 
+  | 'Won' 
+  | 'Lost'
+  | 'Engaged'
+  | 'Requirements_Collected'
+  | 'Quotation_Generated'
+  | 'Quotation_Submitted'
+  | 'Negotiation'
+  | 'Approved'
+  | 'Payment_Pending'
+  | 'Payment_Verified'
+  | 'Fulfillment';
 
 export interface MarketAsset {
   symbol: TradeAssetSymbol;
